@@ -1,0 +1,5 @@
+/kiyoctl
+/kiyo-sharp
+KiyoBar.app/
+*.new
+.DS_Store

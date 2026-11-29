@@ -1,0 +1,148 @@
+# kiyoctl
+
+Camera controls for the **Razer Kiyo** on macOS: focus, exposure, white balance, zoom and the rest.
+Razer ships no Mac software for this camera, so on a Mac it is stuck on auto everything. This fixes that.
+
+- One small C file, no dependencies, no kernel extension, no driver install, no admin rights.
+- Works **while another app is using the camera** (Zoom, OBS, Chrome, FaceTime).
+- Works with most other USB (UVC) webcams too.
+- Includes a focus move that copes with the Kiyo's focus motor (see [The Kiyo focus motor](#the-kiyo-focus-motor)).
+- Optional menu-bar app with sliders, and a watcher that puts your settings back when the camera is replugged.
+
+Not affiliated with or endorsed by Razer Inc. It never touches the camera's firmware.
+
+## Install
+
+You need the Xcode command line tools (`xcode-select --install`).
+
+```sh
+make                 # builds kiyoctl and kiyo-sharp (Apple silicon + Intel)
+sudo make install    # copies both to /usr/local/bin  (optional)
+make app             # builds KiyoBar.app, the menu-bar sliders (optional)
+```
+
+## Use
+
+```sh
+kiyoctl list                       # cameras that are plugged in
+kiyoctl show                       # every control: value, range, default
+kiyoctl set brightness 140
+kiyoctl get zoom-abs
+kiyoctl focus 196                  # manual focus, the reliable way
+kiyoctl focus auto                 # hand focus back to the camera
+kiyoctl autofocus                  # find the sharpest focus and lock it
+kiyoctl preset screen              # steady picture for filming a monitor
+kiyoctl preset default             # factory values
+kiyoctl save                       # write the current settings to ~/.kiyoctl
+kiyoctl load                       # put them back
+kiyoctl watch                      # stay running; reload ~/.kiyoctl whenever the camera is plugged in
+kiyoctl -d 046d:085c show          # pick another camera by vendor:product
+```
+
+`kiyoctl show --json` prints the same data for scripts.
+
+### Keep settings after a replug or restart
+
+The camera forgets everything when it loses power. Save once, then let the watcher reload it:
+
+```sh
+kiyoctl save
+cp extras/com.kiyoctl.watch.plist ~/Library/LaunchAgents/
+launchctl load ~/Library/LaunchAgents/com.kiyoctl.watch.plist
+```
+
+### Menu-bar app
+
+`make app`, then open `KiyoBar.app`. A camera icon appears in the menu bar with a slider per control,
+Auto switches for focus, exposure and white balance, and Screen preset / Defaults / Save / Load buttons.
+The app only runs the bundled `kiyoctl`, so both always agree. It is signed ad hoc; the first time,
+right-click it and choose Open.
+
+## The Kiyo focus motor
+
+Measured on a Kiyo (USB `1532:0e03`), and the reason this tool exists:
+
+1. **The motor keeps no absolute position.** The number you set is a drive level, not a place.
+   The same number gives a different picture depending on where the lens came from.
+2. **There is a cliff just below the sharp point.** Two steps under the sharpest value the picture
+   goes soft, and stepping back up does **not** bring it back. Neither does jumping to the top of the range.
+3. **Auto focus can leave it stuck soft** for the same reason, at every manual value afterwards.
+
+What does work, every time: drive the lens to the bottom of its range (home), then to the top, then
+walk **down** to the value you want. `kiyoctl focus N`, `kiyoctl load` and `kiyoctl autofocus` all do
+this. It takes about eight seconds; that is the motor, not the program.
+
+If your Kiyo's picture is soft at every focus value, run `kiyoctl autofocus`, or `kiyoctl focus N` with a
+value near the top third of the range, and it will come back.
+
+## Autofocus that locks
+
+`kiyoctl autofocus` sweeps the focus range from far to near in a coarse pass, then a fine pass around
+the best stop, lands on the sharpest value using the homing move, checks the result and locks it
+(auto focus off). The camera then stops hunting, which is what you want for a fixed subject such as a
+desk, a document or a screen.
+
+It needs a sharpness number at each stop. By default it runs `kiyo-sharp`, which grabs a few frames and
+measures edge strength in the middle of the picture. Frames stay in memory; nothing is saved or sent.
+macOS will ask once whether your terminal may use the camera.
+
+If the camera is busy in an app that will not share it, or you want to judge sharpness your own way,
+pass any command that prints one number (bigger = sharper):
+
+```sh
+kiyoctl autofocus --score "python3 my_sharpness.py"
+```
+
+## Filming a screen
+
+Auto exposure turns bright text on a screen into a glow. `kiyoctl preset screen` switches to a short
+manual exposure and turns auto focus off, so the picture stops pumping when the screen content changes.
+Then run `kiyoctl autofocus` once. If colors drift, fix the white balance too:
+`kiyoctl set auto-white-balance-temp 0` and `kiyoctl set white-balance-temp 4600`.
+Turn the ring light off (it is a physical dial on the camera; software cannot switch it) to avoid a glare ring.
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| `no camera found` | `kiyoctl list`. Try another port or cable; pick a camera with `-d vid:pid`. |
+| Picture soft at every focus value | `kiyoctl autofocus`, or `kiyoctl focus N`. See the focus motor notes above. |
+| One side or the background is blurred | Turn off **Portrait** in the macOS Video menu (green camera icon in the menu bar). That is macOS, not the camera. |
+| A value will not change | Its auto mode is on. Turn that off first: `kiyoctl set auto-exposure-mode 1`, `kiyoctl set auto-white-balance-temp 0`. `kiyoctl focus N` turns auto focus off for you. |
+| Settings gone after replug | Use `kiyoctl save` and the watcher (above). |
+| `kiyo-sharp: no camera access` | System Settings > Privacy & Security > Camera, allow your terminal. |
+| Flicker under room lights | `kiyoctl set power-line-frequency 1` (50 Hz) or `2` (60 Hz). |
+
+## What it cannot do
+
+- **iPhone and iPad:** not possible. iOS and iPadOS give apps no way to send control requests to a USB
+  camera, so no app can do this there. An iPad shows the Kiyo with its automatic settings only.
+- **The ring light:** brightness is the physical dial on the camera. There is no USB control for it.
+- **Firmware:** this tool never reads or writes firmware.
+
+## How it works
+
+A USB webcam follows the USB Video Class (UVC) standard: the camera's "video control" interface takes
+small get/set requests for each control. `kiyoctl` finds that interface with IOKit and sends the requests
+directly. It does not open or claim the camera, which is why it works beside any video app. It asks the
+camera which controls it has and what their ranges are, so nothing is hard-coded per model.
+
+Tested on macOS 27 (Apple silicon) with a Razer Kiyo. Builds for macOS 10.13 and later, Intel and Apple
+silicon. Reports from other macOS versions and cameras are welcome.
+
+```sh
+make test    # live test on a plugged-in camera; saves your settings first and puts them back
+```
+
+## Other tools worth knowing
+
+- [uvc-util](https://github.com/jtfrey/uvc-util) - a general UVC command-line tool for macOS.
+- [CameraController](https://github.com/Itaybre/CameraController) - a menu-bar app for UVC cameras.
+
+Both are good general tools. `kiyoctl` adds the Kiyo focus-motor handling, an autofocus that locks, a
+screen preset and a replug watcher.
+
+## License
+
+MIT. Copyright (c) 2026 Mauricio Alonso Moya Tapia. See [LICENSE](LICENSE).
+"Razer" and "Kiyo" are trademarks of Razer Inc., used here only to say which camera this works with.
