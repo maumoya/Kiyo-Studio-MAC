@@ -163,8 +163,17 @@ final class Panel: NSObject {
     @objc func toggled(_ b: NSButton) {
         guard let name = b.identifier?.rawValue else { return }
         let on = b.state == .on
-        let value = name == "auto-exposure-mode" ? (on ? 8 : 1) : (on ? 1 : 0)
-        job(["set", name, "\(value)"], "…")
+        guard name == "auto-exposure-mode", on else {
+            job(["set", name, on ? "1" : "0"], "…")   // exposure mode 1 is manual
+            return
+        }
+        // Auto exposure is mode 8 on most cameras (the Kiyo too) and mode 2 on some: take the first one the camera accepts.
+        status.stringValue = "…"
+        Tool.queue.async {
+            var r = Tool.run(["set", name, "8"])
+            if !r.ok { r = Tool.run(["set", name, "2"]) }
+            DispatchQueue.main.async { self.build(); self.status.stringValue = r.ok ? "auto exposure on" : r.out.trimmingCharacters(in: .whitespacesAndNewlines) }
+        }
     }
 
     @objc func screenPreset() { job(["preset", "screen"], "Screen preset…") }

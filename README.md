@@ -43,7 +43,9 @@ kiyoctl -d 046d:085c show          # pick another camera by vendor:product
 
 ### Keep settings after a replug or restart
 
-The camera forgets everything when it loses power. Save once, then let the watcher reload it:
+The camera forgets everything when it loses power. Save once, then let the watcher reload it. The watcher
+applies your settings when it starts (so also at login, with the camera already plugged in) and again every
+time the camera is plugged in:
 
 ```sh
 kiyoctl save
@@ -111,6 +113,7 @@ Turn the ring light off (it is a physical dial on the camera; software cannot sw
 | A value will not change | Its auto mode is on. Turn that off first: `kiyoctl set auto-exposure-mode 1`, `kiyoctl set auto-white-balance-temp 0`. `kiyoctl focus N` turns auto focus off for you. |
 | Settings gone after replug | Use `kiyoctl save` and the watcher (above). |
 | `kiyo-sharp: no camera access` | System Settings > Privacy & Security > Camera, allow your terminal. |
+| Black picture, or the app says the camera cannot start | The Mac is locked. macOS stops every camera while the screen is locked; unlock and reopen the camera. `kiyoctl` controls still work meanwhile. |
 | Flicker under room lights | `kiyoctl set power-line-frequency 1` (50 Hz) or `2` (60 Hz). |
 
 ## What it cannot do
@@ -127,8 +130,21 @@ small get/set requests for each control. `kiyoctl` finds that interface with IOK
 directly. It does not open or claim the camera, which is why it works beside any video app. It asks the
 camera which controls it has and what their ranges are, so nothing is hard-coded per model.
 
-Tested on macOS 27 (Apple silicon) with a Razer Kiyo. Builds for macOS 10.13 and later, Intel and Apple
-silicon. Reports from other macOS versions and cameras are welcome.
+### Tested
+
+| Camera | USB id | Result |
+|---|---|---|
+| Razer Kiyo | `1532:0e03` | every control, focus move, autofocus, save / load, watcher |
+| ASUS USB2.0 Webcam | `1bcf:2885` | list, show, set, save / load (it has no focus motor) |
+
+Tested on macOS 27, Apple silicon. Everything is built for both Apple silicon and Intel, but it has not
+been run on an Intel Mac or on an older macOS yet. Reports from other macOS versions and cameras are welcome.
+
+| Part | Runs on | Note |
+|---|---|---|
+| `kiyoctl` | macOS 10.13 and later | all the controls |
+| `kiyo-sharp` | macOS 10.15 and later | only `kiyoctl autofocus` needs it; building it needs the macOS 14 SDK (Xcode 15) or newer |
+| `KiyoBar.app` | macOS 11 and later on Apple silicon, 10.15 and later on Intel | optional |
 
 ```sh
 make test    # live test on a plugged-in camera; saves your settings first and puts them back

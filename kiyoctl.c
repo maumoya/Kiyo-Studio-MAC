@@ -17,9 +17,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
-#define VERSION "0.1.0"
+#define VERSION "0.1.1"
 #define RAZER_VID 0x1532
 #define KIYO_PID 0x0E03
 /* 0 means "the default port" on every macOS version; the named constant changed in macOS 12. */
@@ -180,6 +181,10 @@ static int set(const Camera *cam, const char *name, long v, int quiet) {
     const Control *c = find_control(name);
     if (!c) { fprintf(stderr, "kiyoctl: unknown control '%s' (see: kiyoctl show)\n", name); return 0; }
     long lo, hi;
+    if (c->size == 1 && (v < 0 || v > 255)) {
+        fprintf(stderr, "kiyoctl: %s=%ld is out of range (0 to 255)\n", name, v);
+        return 0;
+    }
     if (c->size > 1 && uvc_request(cam, c, GET_MIN, &lo) && uvc_request(cam, c, GET_MAX, &hi) && lo < hi && (v < lo || v > hi)) {
         fprintf(stderr, "kiyoctl: %s=%ld is out of range (%ld to %ld)\n", name, v, lo, hi);
         return 0;
@@ -201,9 +206,25 @@ static int cmd_list(const Camera *cams, int n) {
     return 0;
 }
 
+/* Print a string as a JSON string: quotes, backslashes and control bytes escaped. */
+static void json_string(const char *s) {
+    putchar('"');
+    for (; *s; s++) {
+        unsigned char ch = (unsigned char)*s;
+        if (ch == '"' || ch == '\\') printf("\\%c", ch);
+        else if (ch < 0x20) printf("\\u%04x", ch);
+        else putchar(ch);
+    }
+    putchar('"');
+}
+
 static int cmd_show(const Camera *cam, int json) {
     int first = 1;
-    if (json) printf("{\"camera\":\"%s\",\"vid\":\"%04x\",\"pid\":\"%04x\",\"controls\":{", cam->name, cam->vid, cam->pid);
+    if (json) {
+        printf("{\"camera\":");
+        json_string(cam->name);
+        printf(",\"vid\":\"%04x\",\"pid\":\"%04x\",\"controls\":{", cam->vid, cam->pid);
+    }
     else printf("%s (%04x:%04x)\n%-26s %8s %8s %8s %8s\n", cam->name, cam->vid, cam->pid, "control", "value", "min", "max", "default");
     for (int i = 0; i < NCONTROLS; i++) {
         const Control *c = &CONTROLS[i];
@@ -346,9 +367,14 @@ static int cmd_reset(const Camera *cam) {
 static int cmd_preset(const Camera *cam, const char *name) {
     if (!strcmp(name, "screen")) {
         /* Filming a monitor or laptop screen: auto exposure blows the text out into a glow. */
-        int ok = set(cam, "auto-exposure-mode", 1, 0) && set(cam, "exposure-time-abs", 3, 0);
+        long e = 3, lo, hi; /* a short exposure, kept inside what this camera offers */
+        if (get(cam, "exposure-time-abs", GET_MIN, &lo) && get(cam, "exposure-time-abs", GET_MAX, &hi) && lo < hi) {
+            if (e < lo) e = lo;
+            if (e > hi) e = hi;
+        }
+        int ok = set(cam, "auto-exposure-mode", 1, 0) && set(cam, "exposure-time-abs", e, 0);
         set(cam, "auto-focus", 0, 1);
-        if (ok) printf("screen preset on: manual exposure 3, auto focus off. Now set focus, e.g. kiyoctl focus 190\n");
+        if (ok) printf("screen preset on: manual exposure %ld, auto focus off. Now run: kiyoctl autofocus\n", e);
         return ok ? 0 : 1;
     }
     if (!strcmp(name, "default")) return cmd_reset(cam);
@@ -401,7 +427,7 @@ static int cmd_load(const Camera *cam, const char *arg) {
         if (focus >= flo && focus <= fhi && focus_to(cam, focus, flo, fhi)) n++; else skipped++;
     }
     printf("loaded %d controls from %s (%d skipped)\n", n, path, skipped);
-    return 0;
+    return n ? 0 : 1;
 }
 
 /* ---------- watch: put the settings back whenever the camera is plugged in ---------- */
@@ -420,13 +446,22 @@ static int number_prop(io_service_t svc, CFStringRef key) {
 static void reload(const Watch *w) {
     char self[4096], dev[16];
     uint32_t n = sizeof self;
-    if (_NSGetExecutablePath(self, &n) != 0) return;
+    if (_NSGetExecutablePath(self, &n) != 0 || access(w->file, R_OK) != 0) return; /* nothing saved yet */
     snprintf(dev, sizeof dev, "%04x:%04x", w->vid, w->pid);
-    pid_t child = fork();
-    if (child == 0) {
-        execl(self, self, "-d", dev, "load", w->file, (char *)NULL);
-        _exit(127);
+    if (fork() != 0) return;
+    /* In a helper process: try a few times, a camera that was just plugged in can refuse the first requests. */
+    signal(SIGCHLD, SIG_DFL);
+    for (int attempt = 0; attempt < 4; attempt++) {
+        pid_t p = fork();
+        if (p == 0) {
+            execl(self, self, "-d", dev, "load", w->file, (char *)NULL);
+            _exit(127);
+        }
+        int st = 0;
+        if (p > 0 && waitpid(p, &st, 0) == p && WIFEXITED(st) && WEXITSTATUS(st) == 0) _exit(0);
+        sleep(2);
     }
+    _exit(1);
 }
 
 static void on_usb_arrival(void *ctx, io_iterator_t it) {
@@ -448,7 +483,7 @@ static int cmd_watch(int vid, int pid, const char *file) {
     static Watch w;
     static char path[1024];
     profile_path(path, sizeof path, file);
-    if (access(path, R_OK) != 0) { fprintf(stderr, "kiyoctl: no saved settings at %s (run: kiyoctl save)\n", path); return 1; }
+    if (access(path, R_OK) != 0) fprintf(stderr, "kiyoctl: no saved settings at %s yet (run: kiyoctl save). Watching anyway.\n", path);
     w.vid = vid; w.pid = pid; w.file = path;
     signal(SIGCHLD, SIG_IGN); /* no zombie children */
     IONotificationPortRef port = IONotificationPortCreate(DEFAULT_PORT);
@@ -457,11 +492,17 @@ static int cmd_watch(int vid, int pid, const char *file) {
         fprintf(stderr, "kiyoctl: cannot watch USB\n");
         return 1;
     }
-    /* Empty the iterator once to arm it. Devices already plugged in are skipped. */
+    /* Empty the iterator once to arm it. A camera that is already plugged in (login, restart) gets its settings now. */
     io_service_t svc;
-    while ((svc = IOIteratorNext(w.it))) IOObjectRelease(svc);
+    int present = 0;
+    while ((svc = IOIteratorNext(w.it))) {
+        if (number_prop(svc, CFSTR("idVendor")) == vid && number_prop(svc, CFSTR("idProduct")) == pid) present = 1;
+        IOObjectRelease(svc);
+    }
     printf("watching for camera %04x:%04x, settings from %s (Ctrl-C to stop)\n", vid, pid, path);
+    if (present) { printf("camera is plugged in, loading settings\n"); }
     fflush(stdout);
+    if (present) reload(&w);
     CFRunLoopRun();
     return 0;
 }
@@ -524,12 +565,20 @@ int main(int argc, char **argv) {
     if (!strcmp(cmd, "focus") && x) return cmd_focus(cam, x);
     if (!strcmp(cmd, "autofocus")) {
         /* kiyo-sharp from the folder this program is in, else from the PATH */
-        char def[PATH_MAX + 64], self[PATH_MAX], real[PATH_MAX], *slash;
+        char def[4 * PATH_MAX + 64], self[PATH_MAX], real[PATH_MAX], *slash;
         uint32_t len = sizeof self;
         snprintf(def, sizeof def, "kiyo-sharp %04x:%04x", cam->vid, cam->pid);
         if (!_NSGetExecutablePath(self, &len) && realpath(self, real) && (slash = strrchr(real, '/'))) {
             strcpy(slash + 1, "kiyo-sharp");
-            if (!access(real, X_OK)) snprintf(def, sizeof def, "'%s' %04x:%04x", real, cam->vid, cam->pid);
+            if (!access(real, X_OK)) { /* single-quoted for the shell; a ' in the path becomes '\'' */
+                size_t o = 0;
+                def[o++] = '\'';
+                for (const char *q = real; *q && o + 12 < sizeof def; q++) {
+                    if (*q == '\'') { memcpy(def + o, "'\\''", 4); o += 4; }
+                    else def[o++] = *q;
+                }
+                snprintf(def + o, sizeof def - o, "' %04x:%04x", cam->vid, cam->pid);
+            }
         }
         return cmd_autofocus(cam, x && !strcmp(x, "--score") && y ? y : def);
     }
