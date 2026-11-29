@@ -1,0 +1,39 @@
+# CI: build everything on a Mac runner and run the checks that need no camera.
+# The live test (make test) needs a plugged-in camera, so it runs on a real Mac, not here.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: read-all
+
+jobs:
+  build:
+    name: Build and lint
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build kiyoctl and kiyo-sharp (Apple silicon + Intel), warnings are errors
+        run: make CFLAGS="-O2 -Wall -Wextra -Werror"
+
+      - name: Build the menu-bar app
+        run: make app
+
+      - name: Checks that need no camera
+        run: |
+          set -eu
+          lipo -archs kiyoctl | grep -q arm64
+          lipo -archs kiyoctl | grep -q x86_64
+          v="$(./kiyoctl --version)"
+          grep -q "^## ${v}$" CHANGELOG.md
+          ./kiyoctl --help | grep -q "kiyoctl list"
+          sh -n test.sh
+          plutil -lint app/Info.plist extras/com.kiyoctl.watch.plist

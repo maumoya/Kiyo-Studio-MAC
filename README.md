@@ -1,3 +1,26 @@
+<p align="center">
+  <img src="assets/header.png" alt="Razer Kiyo on Mac, finally in focus: focus, exposure, white balance and zoom from one C file, with no driver install and no admin rights. By Mauricio Alonso Moya Tapia" width="100%">
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/macOS-10.13%2B-7c5cfc?logo=apple&logoColor=white" alt="macOS 10.13 and later">
+  <a href="#results-measured-2026-11-29"><img src="https://img.shields.io/badge/live%20checks%20on%20a%20Kiyo-10%20%2F%2010-2da44e" alt="10 of 10 live checks pass on a Razer Kiyo"></a>
+  <a href="#results-measured-2026-11-29"><img src="https://img.shields.io/badge/drivers%20installed-0-2da44e" alt="0 drivers or kernel extensions installed"></a>
+  <a href="https://github.com/maumoya/Razer-Kiyo-Driver-Mac-iOS/actions/workflows/ci.yml"><img src="https://github.com/maumoya/Razer-Kiyo-Driver-Mac-iOS/actions/workflows/ci.yml/badge.svg" alt="CI build"></a>
+  <img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license">
+  <a href="https://opensource.org/license/mit"><img src="https://img.shields.io/badge/Open%20Source-OSI%20approved%20license-3DA639?logo=opensourceinitiative&logoColor=white" alt="Open Source: OSI-approved MIT license"></a>
+  <img src="https://img.shields.io/badge/privacy-no%20tracking%20%C2%B7%20no%20data%20collected-7c5cfc" alt="Privacy: no tracking, no data collected">
+  <a href="https://scorecard.dev/viewer/?uri=github.com/maumoya/Razer-Kiyo-Driver-Mac-iOS"><img src="https://api.scorecard.dev/projects/github.com/maumoya/Razer-Kiyo-Driver-Mac-iOS/badge" alt="OpenSSF Scorecard"></a>
+</p>
+
+<p align="center">
+  <img src="assets/demo.gif" width="720" alt="Demo: kiyoctl lists the Razer Kiyo, shows its controls, moves the focus to 190 and reads it back, then the live test passes.">
+</p>
+
+<p align="center">
+  <a href="#results-measured-2026-11-29"><img src="assets/result-card.svg" alt="10 of 10 live checks pass on a Razer Kiyo; the focus move landed on target 3 of 3 times in 7.8 seconds; 15 camera controls; 0 drivers or kernel extensions installed (measured 2026-11-29)" width="760"></a>
+</p>
+
 # kiyoctl
 
 Camera controls for the **Razer Kiyo** on macOS: focus, exposure, white balance, zoom and the rest.
@@ -150,6 +173,21 @@ been run on an Intel Mac or on an older macOS yet. Reports from other macOS vers
 make test    # live test on a plugged-in camera; saves your settings first and puts them back
 ```
 
+## Results (measured 2026-11-29)
+
+One Razer Kiyo (`1532:0e03`) and one ASUS USB2.0 Webcam (`1bcf:2885`) on macOS 27, Apple silicon,
+`kiyoctl` 0.1.1. Small sample: one unit of each camera, one Mac.
+
+| What | Result | How it was measured |
+|---|---|---|
+| Live checks on the Kiyo | 10 of 10 pass | `make test` with the camera plugged in and the menu-bar app built |
+| Focus move lands on the target | 3 of 3, 7.8 s each | `kiyoctl focus 190` three times, then `kiyoctl get focus-abs` |
+| Camera controls you can read and set | 15 on the Kiyo, 12 on the ASUS | `kiyoctl show --json` |
+| Drivers, kernel extensions or admin rights needed to run | 0 | it links only IOKit and CoreFoundation, which ship with macOS |
+
+Not measured yet: an Intel Mac, macOS older than 27, and other Kiyo units. The sharpness gain from
+`kiyoctl autofocus` depends on the scene, so no number is claimed for it here.
+
 ## Other tools worth knowing
 
 - [uvc-util](https://github.com/jtfrey/uvc-util) - a general UVC command-line tool for macOS.
@@ -157,6 +195,23 @@ make test    # live test on a plugged-in camera; saves your settings first and p
 
 Both are good general tools. `kiyoctl` adds the Kiyo focus-motor handling, an autofocus that locks, a
 screen preset and a replug watcher.
+
+## Security
+
+Found a problem? Report it privately: see [SECURITY.md](SECURITY.md). Changes are listed in
+[CHANGELOG.md](CHANGELOG.md); how to help is in [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## About the author
+
+Hi, I'm **Mauricio Alonso Moya Tapia** ([@maumoya](https://github.com/maumoya)). I built kiyoctl because
+my Razer Kiyo was stuck soft on a Mac, Razer ships no Mac software for it, and nothing I found handled
+its focus motor. If you have the same camera and the same problem, this is for you.
+
+More of my work: [skill-forger-e2e](https://github.com/maumoya/skill-forger-e2e), which takes an agent
+skill from "works on my machine" to a secured, installable repo, and
+[adhd-status](https://github.com/maumoya/adhd-status), an ADHD-friendly status board skill for Claude Code.
+
+Say hi or follow my work on [LinkedIn](https://www.linkedin.com/in/mba-mmoyat/).
 
 ## License
 
