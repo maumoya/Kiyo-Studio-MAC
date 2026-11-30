@@ -24,9 +24,6 @@ jobs:
       - name: Build kiyoctl and kiyo-sharp (Apple silicon + Intel), warnings are errors
         run: make CFLAGS="-O2 -Wall -Wextra -Werror"
 
-      - name: Build the menu-bar app
-        run: make app
-
       - name: Checks that need no camera
         run: |
           set -eu
@@ -36,4 +33,4 @@ jobs:
           grep -q "^## ${v}$" CHANGELOG.md
           ./kiyoctl --help | grep -q "kiyoctl list"
           sh -n test.sh
-          plutil -lint app/Info.plist extras/com.kiyoctl.watch.plist
+          plutil -lint driver/Host/Info.plist driver/Camera/Info.plist extras/com.kiyoctl.watch.plist
