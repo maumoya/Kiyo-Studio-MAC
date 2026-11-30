@@ -290,9 +290,11 @@ final class StreamSource: NSObject, CMIOExtensionStreamSource {
     static let allowProp = CMIOExtensionProperty(rawValue: "4cc_kal _glob_0000")
     /// The last app the allow-list turned away, "<count> <signing id>" (read only), for `kiyoctl guard` and `allow`.
     static let deniedProp = CMIOExtensionProperty(rawValue: "4cc_kdn _glob_0000")
+    /// Write only, "wipe": erase everything this camera saved (kill switch, allow-list, effects) before an uninstall.
+    static let wipeProp = CMIOExtensionProperty(rawValue: "4cc_kwp _glob_0000")
     var availableProperties: Set<CMIOExtensionProperty> {
         [.streamActiveFormatIndex, .streamFrameDuration, StreamSource.fxProp, StreamSource.statusProp, StreamSource.privacyProp,
-         StreamSource.allowProp, StreamSource.deniedProp]
+         StreamSource.allowProp, StreamSource.deniedProp, StreamSource.wipeProp]
     }
 
     private let lock = NSLock()
@@ -339,10 +341,19 @@ final class StreamSource: NSObject, CMIOExtensionStreamSource {
         lock.lock(); let list = allow.joined(separator: ","), last = denied; lock.unlock()
         if properties.contains(StreamSource.allowProp) { p.setPropertyState(state(list, readOnly: false), forProperty: StreamSource.allowProp) }
         if properties.contains(StreamSource.deniedProp) { p.setPropertyState(state(last, readOnly: true), forProperty: StreamSource.deniedProp) }
+        if properties.contains(StreamSource.wipeProp) { p.setPropertyState(state("", readOnly: false), forProperty: StreamSource.wipeProp) }
         return p
     }
 
     func setStreamProperties(_ streamProperties: CMIOExtensionStreamProperties) throws {
+        if streamProperties.propertiesDictionary[StreamSource.wipeProp]?.value as? String == "wipe" {
+            (device.source as? DeviceSource)?.setPrivacy(false)
+            lock.lock(); allow = []; denied = ""; deniedCount = 0; lock.unlock()
+            if let id = Bundle.main.bundleIdentifier { UserDefaults.standard.removePersistentDomain(forName: id) }
+            UserDefaults.standard.synchronize()
+            klog.notice("wiped saved settings for uninstall")
+            return
+        }
         if let v = streamProperties.propertiesDictionary[StreamSource.privacyProp]?.value as? String {
             (device.source as? DeviceSource)?.setPrivacy(v == "on")
         }

@@ -2,6 +2,12 @@
 
 ## 0.4.0
 
+- Terms and clean uninstall: `TERMS.md` says what the software does and does not do (no selling, no data or
+  prompt injection, no personal data transfer, no telemetry), the no-liability terms, and Razer's and
+  NVIDIA's rights. Kiyo Studio shows them at first launch and before every install, and `make install` asks
+  you to type OK (or `ACCEPT_TERMS=1`); nothing installs until you accept. **UNINSTALL ALL** (or
+  `KiyoDriver uninstall`) removes the camera, its saved settings and every file Kiyo Studio and kiyoctl wrote,
+  then trashes the app; `make uninstall-data` removes kiyoctl's settings and guard log.
 - `kiyoctl guard`: watches every camera on the Mac (real and virtual) through CoreMediaIO and logs each
   camera-on, camera-off, camera plugged in or removed, and which app uses it (from the menu-bar camera
   light's app list). `--notify` adds a macOS notification.

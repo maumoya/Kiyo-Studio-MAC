@@ -53,6 +53,7 @@ final class StudioModel: ObservableObject {
     let gallery = Gallery()
     var onInstall: () -> Void = {}
     var onRemove: () -> Void = {}
+    var onUninstall: () -> Void = {}
 
     private let work = DispatchQueue(label: "studio.work")
     private var pending: [String: DispatchWorkItem] = [:]
@@ -354,6 +355,8 @@ struct StudioView: View {
             }
             Button("INSTALL") { m.onInstall() }.buttonStyle(OutlineButtonStyle())
             Button("REMOVE") { m.onRemove() }.buttonStyle(OutlineButtonStyle(color: Theme.danger))
+            Button("UNINSTALL ALL") { m.onUninstall() }.buttonStyle(OutlineButtonStyle(color: Theme.danger))
+                .help("Remove the camera, every setting, profile, picture and log, and move the app to the Trash")
         }
         .padding(.horizontal, 18).padding(.vertical, 12)
         .background(Theme.surface)

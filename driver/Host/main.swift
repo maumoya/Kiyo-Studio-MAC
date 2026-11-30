@@ -17,18 +17,23 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate, OSSyste
     var privacyItem: NSMenuItem!
     var hotKey: EventHotKeyRef?
     var quitWhenDone = false
+    var uninstalling = false
 
     func applicationDidFinishLaunching(_ n: Notification) {
         let args = CommandLine.arguments
+        if args.contains("uninstall") { quitWhenDone = true; uninstallEverything(); return }
         if args.contains("install") || args.contains("remove") {
             quitWhenDone = true
             if args.contains("install") { install() } else { remove() }
             return
         }
+        // Terms first: nothing is installed, updated or downloaded until the person clicks OK.
+        guard Terms.ask() else { NSApp.terminate(nil); return }
         NSApp.appearance = NSAppearance(named: .darkAqua)
         model = StudioModel()
         model.onInstall = { [weak self] in self?.install() }
         model.onRemove = { [weak self] in self?.remove() }
+        model.onUninstall = { [weak self] in self?.uninstallEverything() }
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 760),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "Kiyo Studio"
@@ -167,6 +172,12 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate, OSSyste
     }
 
     @objc func install() {
+        // Every install asks again: the person reads the terms and clicks OK, or nothing happens.
+        guard Terms.ask(always: true) else {
+            say("Not installed: the terms were not accepted.")
+            if quitWhenDone { exit(1) }
+            return
+        }
         say("Asking macOS to install Kiyo Pro…")
         model?.installStage = 1
         // Let go of the camera first: macOS can only swap a camera extension right away when no app holds it.
@@ -181,6 +192,37 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate, OSSyste
         r.delegate = self; OSSystemExtensionManager.shared.submitRequest(r)
     }
 
+    /// UNINSTALL ALL: the camera erases its own settings, launch at login stops, the camera is removed, every
+    /// file Kiyo Studio and kiyoctl wrote is deleted, and the app goes to the Trash.
+    @objc func uninstallEverything() {
+        guard Uninstaller.confirm() else { if quitWhenDone { exit(1) }; return }
+        uninstalling = true
+        if let m = model { if m.coach.on { m.stopCoach() }; m.preview.stop() }
+        say(Uninstaller.wipeCamera() ? "Kiyo Pro erased its settings." : "Kiyo Pro is not running; nothing to erase there.")
+        Uninstaller.stopLaunchAtLogin()
+        say("Asking macOS to remove Kiyo Pro…")
+        let r = OSSystemExtensionRequest.deactivationRequest(forExtensionWithIdentifier: extensionID, queue: .main)
+        r.delegate = self; OSSystemExtensionManager.shared.submitRequest(r)
+    }
+
+    func finishUninstall(cameraRemoved: Bool) {
+        uninstalling = false
+        let left = Uninstaller.removeFiles()
+        var note = left.isEmpty ? "Every Kiyo Studio and kiyoctl file is gone." : "Could not delete: \(left.joined(separator: ", "))."
+        if !cameraRemoved { note += " The Kiyo Pro camera was not removed (it may not have been installed)." }
+        Uninstaller.trashApp { ok in
+            let a = NSAlert()
+            a.messageText = "Kiyo Studio is uninstalled"
+            a.informativeText = note + (ok ? " The app is in the Trash; empty it to finish." : " Drag the app to the Trash to finish.")
+                + " A restart finishes removing the camera."
+            self.say(a.informativeText)
+            if !self.quitWhenDone { a.runModal() }
+            // Our own settings may have been saved again while running: erase them on the way out.
+            UserDefaults.standard.removePersistentDomain(forName: Uninstaller.bundleID)
+            NSApp.terminate(nil)
+        }
+    }
+
     func say(_ s: String) { model?.message = s; print(s); fflush(stdout) }
 
     func request(_ request: OSSystemExtensionRequest, actionForReplacingExtension existing: OSSystemExtensionProperties,
@@ -193,6 +235,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate, OSSyste
 
     func request(_ request: OSSystemExtensionRequest, didFinishWithResult result: OSSystemExtensionRequest.Result) {
         if request === propsRequest { return }
+        if uninstalling { finishUninstall(cameraRemoved: true); return }
         if result == .completed {
             say("Kiyo Pro camera installed: version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?") build \(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?").")
             model?.installStage = 3
@@ -208,6 +251,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate, OSSyste
 
     func request(_ request: OSSystemExtensionRequest, didFailWithError error: Error) {
         if request === propsRequest { return }
+        if uninstalling { say("Camera: \(error.localizedDescription)"); finishUninstall(cameraRemoved: false); return }
         say("Failed: \(error.localizedDescription)")
         model?.preview.start()
         if quitWhenDone { exit(1) }

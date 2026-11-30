@@ -76,10 +76,30 @@ Open source (MIT), one C file, no admin rights, no network, no data collected, n
 
 You need the Xcode command line tools (`xcode-select --install`).
 
+Read [TERMS.md](TERMS.md) first: it says what kiyoctl and Kiyo Studio do and do not do (no selling, no data
+or prompt injection, no personal data transfer, no telemetry), that the author is not liable, and that Razer
+and NVIDIA keep the rights to their names and look. Nothing installs until you accept them.
+
 ```sh
 make                 # builds kiyoctl and kiyo-sharp (Apple silicon + Intel)
-sudo make install    # copies both to /usr/local/bin  (optional)
+sudo make install    # shows TERMS.md and asks you to type OK, then copies both to /usr/local/bin (optional)
 ```
+
+For a script, read TERMS.md once, then `sudo make install ACCEPT_TERMS=1`. Without OK or `ACCEPT_TERMS=1`
+nothing is copied.
+
+### Uninstall everything
+
+- **Kiyo Studio**: click **UNINSTALL ALL** (or run `KiyoDriver.app/Contents/MacOS/KiyoDriver uninstall`). It
+  removes the Kiyo Pro camera (after it erases its own saved settings: kill switch, allow-list, effects), your
+  profiles, backups and background pictures, the app's settings, caches and launch at login, kiyoctl's
+  settings, per-app settings and guard log, then moves the app to the Trash.
+- **kiyoctl**: `sudo make uninstall` removes the two programs; `make uninstall-data` (no sudo) removes
+  `~/.kiyoctl`, `~/.kiyoctl.d` and `~/.kiyoctl-guard.log`.
+
+What stays, honestly: macOS's own system log (unified log) keeps a few lines about the camera install and
+removal and clears them by itself; no app can delete them. The camera is fully gone after the next restart.
+Empty the Trash to finish.
 
 ## Use
 
@@ -207,6 +227,8 @@ Kiyo Studio installs a **Kiyo Pro** virtual camera (a macOS camera extension, no
 (Zoom, Teams, Meet, FaceTime, OBS) can pick. Every effect runs on the Mac; camera frames never leave it.
 
 Build it with Xcode: `cd driver && python3 genproj.py && ./build.sh`, then open `KiyoDriver.app` and click **INSTALL**.
+The first launch and every install show the terms ([TERMS.md](TERMS.md)); nothing installs until you click
+**OK, accept and install**. **UNINSTALL ALL** removes everything (see [Uninstall everything](#uninstall-everything)).
 Signing needs your own Apple team ID (set it in your environment; it is never stored in this repo).
 
 - **Camera**: every Kiyo control (focus, exposure, white balance, zoom), zoom presets, profiles, straight lens.

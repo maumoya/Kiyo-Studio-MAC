@@ -60,10 +60,15 @@ enum FXLink {
     }
 
     @discardableResult
-    static func write(_ json: String) -> Bool {
+    static func write(_ json: String) -> Bool { set("kfx ", json) }
+
+    /// Writes a string property of the Kiyo Pro stream ('kfx ', 'kpv ', 'kal ', 'kwp ').
+    @discardableResult
+    static func set(_ sel: String, _ value: String) -> Bool {
         guard let st = stream() else { return false }
-        var a = address("kfx ")
-        var cf: CFString = json as CFString
+        var a = address(sel)
+        guard CMIOObjectHasProperty(st, &a) else { return false }
+        var cf: CFString = value as CFString
         let size = UInt32(MemoryLayout<CFString>.size)
         return CMIOObjectSetPropertyData(st, &a, 0, nil, size, &cf) == 0
     }

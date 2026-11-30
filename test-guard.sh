@@ -38,4 +38,15 @@ rm -rf "$T"; T=$(mktemp -d); cp -R driver "$T/"
 sed -i '' 's|<key>com.apple.security.app-sandbox</key>|<key>com.apple.security.network.client</key><true/>&|' "$T/driver/Camera/Camera.entitlements"
 sh check-no-network.sh "$T" >/dev/null; ok "no-network check catches an entitlement" "$?" "1"
 rm -rf "$T"
-rm -f "$L" "$L.ok"; exit $fail
+awk '/static let text = """/{on=1;next} on&&/^        """/{exit} on{sub(/^        /,"");print}' driver/Host/Terms.swift > "$L.terms"
+tail -n +3 TERMS.md | diff - "$L.terms" >/dev/null; ok "app terms match TERMS.md" "$?" "0"
+for w in "does not sell" "inject data" "personal data" "telemetry" "not liable" "Razer Inc" "NVIDIA" "Click OK"; do
+    ok "terms say: $w" "$(grep -c "$w" TERMS.md | tr -d ' ' | cut -c1)" "1"
+done
+make -s terms </dev/null >/dev/null 2>&1; ok "install stops without accepting" "$?" "2"
+make -s terms ACCEPT_TERMS=1 </dev/null >/dev/null 2>&1; ok "install goes on once accepted" "$?" "0"
+H=$(mktemp -d); mkdir -p "$H/.kiyoctl.d"; touch "$H/.kiyoctl" "$H/.kiyoctl-guard.log" "$H/.kiyoctl.d/us.zoom.xos"
+make -s uninstall-data HOME="$H" >/dev/null; ok "uninstall-data leaves nothing" "$(ls -A "$H" | wc -l | tr -d ' ')" "0"
+rm -rf "$H"
+ok "camera can wipe its settings" "$(grep -c wipeProp driver/Camera/Provider.swift)" "4"
+rm -f "$L" "$L.ok" "$L.terms"; exit $fail

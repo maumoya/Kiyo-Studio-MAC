@@ -41,5 +41,9 @@ Only the latest version on `main` is supported.
   installed app against it. Release builds also call `PT_DENY_ATTACH` and log a debugger found at launch:
   a speed bump that a skilled reverser gets around in minutes, not a protection to rely on. There is no
   obfuscation, license server or phoning home.
+- Terms and uninstall: `TERMS.md` is shown before any install. **UNINSTALL ALL** asks the camera to erase its
+  own saved settings (a `kwp` property; its defaults live in its own sandbox), deactivates it, and deletes
+  every path Kiyo Studio and kiyoctl write for the user (the list is `Uninstaller.paths` in
+  `driver/Host/Terms.swift`). Only the macOS unified log keeps lines about it; no app can delete those.
 - No network for frames: CI runs `check-no-network.sh`, which fails if any target's entitlements ask for
   network access or the camera code uses a networking API.
