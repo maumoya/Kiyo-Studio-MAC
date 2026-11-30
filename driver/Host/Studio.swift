@@ -1,0 +1,805 @@
+// Kiyo Studio: the window. Live preview of the Kiyo Pro camera, the real camera's controls (through kiyoctl),
+// the AI effects (sent to the camera), profiles with Save/Revert/Reset and backups, and app settings.
+import SwiftUI
+import AppKit
+import ServiceManagement
+
+/// Hardware controls shown in the CAMERA tab, in this order.
+let hwControls: [(key: String, label: String)] = [
+    ("brightness", "Brightness"), ("contrast", "Contrast"), ("saturation", "Saturation"),
+    ("sharpness", "Sharpness"), ("gain", "Gain"), ("white-balance-temp", "White balance"),
+    ("exposure-time-abs", "Exposure time"), ("focus-abs", "Focus"), ("zoom-abs", "Zoom"),
+]
+
+final class StudioModel: ObservableObject {
+    @Published var fx = FXSettings() { didSet { if fx != oldValue { pushFX() } } }
+    @Published var saved = FXSettings()            // what Revert goes back to
+    @Published var hw: [String: Kiyoctl.Control] = [:]
+    @Published var hwCamera = "No Razer Kiyo found"
+    @Published var cameras: [(name: String, id: String, note: String, supported: Bool)] = []
+    @Published var firmware = "n/a"
+    @Published var extStatus = "Kiyo Pro camera: checking…"
+    @Published var extReady = false
+    @Published var live: [String: Any] = [:]
+    @Published var profile = "Default"
+    @Published var profiles: [String] = []
+    @Published var message = ""
+    @Published var launchAtLogin = SMAppService.mainApp.status == .enabled
+    @Published var tab = "CAMERA"
+    @Published var needsRestart = false
+    /// Install progress: 0 idle, 1 asked macOS, 2 waiting for your OK, 3 installed, 4 running.
+    @Published var installStage = 0
+    @Published var latest = ""          // newest version on GitHub, e.g. "0.3.0"
+    @Published var latestNotes: [String] = []
+    let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+    let appBuild = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
+    /// What this version brings (from CHANGELOG.md).
+    static let whatsNew = [
+        "Kiyo Pro virtual camera with on-device effects",
+        "Film with any listed camera (APP > Cameras)",
+        "Backgrounds: blur, scenes, your own file or link",
+        "Background gallery: Zoom and Microsoft pictures in one click",
+        "Mirror, eye contact, follow me, Screen Coach switches",
+        "Redrawn dog, cat, bunny skins; shades, crown, gestures",
+        "Fewer false tears",
+        "Effect chips: click to open, X to turn off",
+        "Version, update and install progress here",
+    ]
+    let preview = CamPreview()
+    let coach = ScreenCoach()
+    private var coachSaved: FXSettings?
+    @Published var mediaLink = ""
+    @Published var mediaBusy = false
+    let gallery = Gallery()
+    var onInstall: () -> Void = {}
+    var onRemove: () -> Void = {}
+
+    private let work = DispatchQueue(label: "studio.work")
+    private var pending: [String: DispatchWorkItem] = [:]
+    private var fxItem: DispatchWorkItem?
+    private var kiyoPresent = false
+    private var timer: Timer?
+
+    init() {
+        profiles = Profiles.names()
+        if let s = Profiles.load(profile) { fx = s; saved = s }
+        refreshHardware()
+        // Plug and wake: put the saved profile back on the camera.
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil,
+                                                          queue: .main) { [weak self] _ in self?.reapply("wake") }
+        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
+        preview.start()
+    }
+
+    // MARK: camera links
+
+    private func tick() {
+        work.async {
+            let status = FXLink.read("kst ")
+            let fw = kiyoFirmware()
+            DispatchQueue.main.async {
+                if let s = status, let d = s.data(using: .utf8),
+                   let j = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] {
+                    self.live = j; self.extReady = true; if self.installStage != 0 && !self.needsRestart { self.installStage = 4 }
+                    self.extStatus = "Kiyo Pro camera: on"
+                } else {
+                    self.live = [:]; self.extReady = false
+                    self.extStatus = FXLink.stream() == nil ? (self.needsRestart ? "Kiyo Pro camera: restart needed" : "Kiyo Pro camera: not installed") : "Kiyo Pro camera: idle"
+                }
+                let present = fw != nil
+                self.firmware = fw ?? "n/a"
+                if present && !self.kiyoPresent { self.reapply("plug") }
+                self.kiyoPresent = present
+                if !self.preview.running && self.extReady { self.preview.start() }
+            }
+        }
+    }
+
+    func reapply(_ why: String) {
+        work.async {
+            Kiyoctl.run(["load"])
+            FXLink.write(self.fx.json)
+            DispatchQueue.main.async { self.message = "Profile re-applied after \(why)"; self.refreshHardware() }
+        }
+    }
+
+    private func pushFX() {
+        fxItem?.cancel()
+        let json = fx.json
+        let item = DispatchWorkItem { FXLink.write(json) }
+        fxItem = item
+        work.asyncAfter(deadline: .now() + 0.05, execute: item)
+    }
+
+    func refreshHardware() {
+        work.async {
+            let r = Kiyoctl.show(), cams = Kiyoctl.cameras()
+            DispatchQueue.main.async {
+                self.cameras = cams
+                if let r { self.hw = r.controls; self.hwCamera = r.camera } else { self.hw = [:] }
+            }
+        }
+    }
+
+    func setHW(_ key: String, _ v: Int) {
+        hw[key]?.value = v
+        pending[key]?.cancel()
+        let item = DispatchWorkItem { Kiyoctl.run(["set", key, String(v)]) }
+        pending[key] = item
+        work.asyncAfter(deadline: .now() + 0.12, execute: item)
+    }
+
+    func hwBinding(_ key: String) -> Binding<Double> {
+        Binding(get: { Double(self.hw[key]?.value ?? 0) }, set: { self.setHW(key, Int($0.rounded())) })
+    }
+
+    func hwAuto(_ key: String) -> Bool { (hw[key]?.value ?? 0) != 0 }
+
+    // MARK: profiles
+
+    func save() {
+        let name = profile, fx = fx
+        work.async {
+            Profiles.save(name, fx: fx)
+            DispatchQueue.main.async {
+                self.saved = fx; self.profiles = Profiles.names()
+                self.message = "Saved “\(name)” (old copy kept in backups)"
+            }
+        }
+    }
+
+    func revert() {
+        fx = saved
+        work.async {
+            let hwFile = Profiles.dir.appendingPathComponent(self.profile + ".kiyoctl").path
+            if FileManager.default.fileExists(atPath: hwFile) { Kiyoctl.run(["load", hwFile]) }
+            DispatchQueue.main.async { self.message = "Back to the saved “\(self.profile)”"; self.refreshHardware() }
+        }
+    }
+
+    func reset() {
+        fx = FXSettings()
+        work.async {
+            for (k, _) in hwControls { Kiyoctl.run(["set", k, "default"]) }
+            Kiyoctl.run(["focus", "197"])   // straight-lens focus
+            DispatchQueue.main.async { self.message = "Reset to defaults (not saved yet)"; self.refreshHardware() }
+        }
+    }
+
+    func switchProfile(_ name: String) {
+        profile = name
+        work.async {
+            let s = Profiles.load(name)
+            DispatchQueue.main.async {
+                if let s { self.fx = s; self.saved = s }
+                self.message = "Loaded “\(name)”"; self.refreshHardware()
+            }
+        }
+    }
+
+    func newProfile() {
+        let a = NSAlert(); a.messageText = "New profile name"
+        let f = NSTextField(frame: NSRect(x: 0, y: 0, width: 220, height: 24)); a.accessoryView = f
+        a.addButton(withTitle: "Create"); a.addButton(withTitle: "Cancel")
+        guard a.runModal() == .alertFirstButtonReturn else { return }
+        let n = f.stringValue.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "/", with: "-")
+        guard !n.isEmpty else { return }
+        profile = n; save()
+    }
+
+    // MARK: screen coach: a clean, unmirrored picture while it reads the screen
+    func startCoach() {
+        coachSaved = fx
+        var c = fx; c.mirror = false; c.bg = "none"; c.skin = "none"; c.eyes = false; c.frame = false; c.light = "natural"
+        fx = c
+        coach.start(preview.session)
+    }
+    func stopCoach() {
+        coach.stop()
+        if let s = coachSaved { fx = s; coachSaved = nil }
+    }
+
+    // MARK: custom background: copy into the app group folder the camera may read
+    func useMedia(_ src: URL) {
+        guard let dir = SharedMedia.folder else { message = "The shared picture folder is missing. Reinstall Kiyo Studio."; return }
+        let fm = FileManager.default
+        do {
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o755])
+            try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path)
+            let ext = src.pathExtension.lowercased()
+            guard MediaFolder.kinds.contains(ext) else { message = "Use a JPG, PNG, HEIC, MP4 or MOV file."; return }
+            let stamp = String(Int(Date().timeIntervalSince1970))
+            let name = "bg-\(stamp).\(ext)"
+            for old in (try? fm.contentsOfDirectory(atPath: dir.path)) ?? [] where old.hasPrefix("bg-") {
+                try? fm.removeItem(at: dir.appendingPathComponent(old))
+            }
+            let dst = dir.appendingPathComponent(name)
+            try fm.copyItem(at: src, to: dst)
+            try fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: dst.path)
+            fx.media = "\(name)?\(stamp)"; fx.bg = "custom"
+            message = "Background set: \(src.lastPathComponent)"
+        } catch { message = "Could not use that file: \(error.localizedDescription)" }
+    }
+
+    func chooseMedia() {
+        let p = NSOpenPanel()
+        p.allowedContentTypes = [.image, .movie, .mpeg4Movie, .quickTimeMovie]
+        p.allowsMultipleSelection = false
+        if p.runModal() == .OK, let u = p.url { useMedia(u) }
+    }
+
+    /// Downloads a picture or video from a link you paste (for example from the Zoom or Microsoft gallery).
+    func downloadMedia() {
+        guard let url = URL(string: mediaLink.trimmingCharacters(in: .whitespaces)), url.scheme == "https" else {
+            message = "Paste an https link to a picture or video."; return
+        }
+        downloadMedia(from: url)
+    }
+
+    /// A gallery picture: download the full file, use it, and say where it came from.
+    func useGallery(_ item: GalleryItem, credit: String) {
+        downloadMedia(from: item.full, label: item.name, credit: credit)
+    }
+
+    func downloadMedia(from url: URL, label: String? = nil, credit: String = "") {
+        mediaBusy = true; message = "Downloading\(label.map { " \($0)" } ?? "")…"
+        URLSession.shared.downloadTask(with: url) { tmp, resp, err in
+            DispatchQueue.main.async {
+                self.mediaBusy = false
+                guard let tmp, let http = resp as? HTTPURLResponse, http.statusCode == 200 else {
+                    self.message = "Download failed: \(err?.localizedDescription ?? "server said no")"; return
+                }
+                let mime = (http.mimeType ?? "").lowercased()
+                let ext = MediaFolder.ext(mime: mime, url: url)
+                let size = (try? FileManager.default.attributesOfItem(atPath: tmp.path)[.size] as? Int) ?? 0
+                guard let ext, size > 0, size < 300_000_000 else {
+                    self.message = "That link is not a picture or video file (\(mime.isEmpty ? "unknown" : mime))."; return
+                }
+                let named = tmp.deletingLastPathComponent().appendingPathComponent("kiyo-dl-\(UUID().uuidString).\(ext)")
+                try? FileManager.default.moveItem(at: tmp, to: named)
+                self.useMedia(named)
+                try? FileManager.default.removeItem(at: named)
+                if let label, self.fx.bg == "custom" {
+                    self.message = "Background set: \(label)" + (credit.isEmpty ? "" : ". \(credit)")
+                }
+            }
+        }.resume()
+    }
+
+    /// Shows macOS's own Restart dialog (you confirm it there).
+    func askRestart() {
+        let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        p.arguments = ["-e", "tell application \"loginwindow\" to «event aevtrrst»"]
+        try? p.run()
+    }
+
+    func openBackups() { NSWorkspace.shared.open(Profiles.backups) }
+
+    // MARK: app
+
+    func toggleLogin(_ on: Bool) {
+        do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } }
+        catch { message = "Launch at login: \(error.localizedDescription)" }
+        launchAtLogin = SMAppService.mainApp.status == .enabled
+    }
+
+    func checkUpdate() {
+        message = "Checking for updates…"
+        let mine = appVersion
+        let url = URL(string: "https://api.github.com/repos/maumoya/Razer-Kiyo-Driver-Mac-iOS/releases/latest")!
+        URLSession.shared.dataTask(with: url) { d, _, _ in
+            let j = d.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            let tag = j?["tag_name"] as? String
+            let body = (j?["body"] as? String ?? "").split(separator: "\n")
+                .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "-* \r")) }.filter { !$0.isEmpty && !$0.hasPrefix("#") }
+            DispatchQueue.main.async {
+                guard let tag else { self.message = "Could not reach GitHub"; return }
+                let latest = tag.trimmingCharacters(in: CharacterSet(charactersIn: "v"))
+                self.latest = latest
+                self.latestNotes = Array(body.prefix(6))
+                self.message = latest.compare(mine, options: .numeric) == .orderedDescending
+                    ? "Update available: \(tag) (you have \(mine))" : "Up to date (\(mine))"
+            }
+        }.resume()
+    }
+
+    /// Active effects shown on the picture: tap opens the tab, X turns it off.
+    var activeEffects: [ActiveFX] {
+        var e: [ActiveFX] = []
+        if fx.bg != "none" {
+            e.append(ActiveFX(label: fx.bg == "blur" ? "BLUR" : fx.bg == "custom" ? "MY BACKGROUND" : fx.scene.uppercased(),
+                              tab: "EFFECTS") { $0.bg = "none" })
+        }
+        if fx.frame { e.append(ActiveFX(label: "FRAMING", tab: "EFFECTS") { $0.frame = false }) }
+        if fx.eyes { e.append(ActiveFX(label: "EYE CONTACT", tab: "EFFECTS") { $0.eyes = false }) }
+        if fx.light != "natural" { e.append(ActiveFX(label: fx.light.uppercased(), tab: "EFFECTS") { $0.light = "natural" }) }
+        if fx.skin != "none" { e.append(ActiveFX(label: fx.skin.uppercased(), tab: "FUN") { $0.skin = "none" }) }
+        if fx.mirror { e.append(ActiveFX(label: "MIRROR", tab: "EFFECTS") { $0.mirror = false }) }
+        return e
+    }
+}
+
+// MARK: views
+
+struct StudioView: View {
+    @ObservedObject var m: StudioModel
+    @ObservedObject var preview: CamPreview
+
+    init(m: StudioModel) { self.m = m; self.preview = m.preview }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            topBar
+            HStack(spacing: 0) {
+                previewPane
+                Rectangle().fill(Theme.border).frame(width: 1)
+                sidebar.frame(width: 380)
+            }
+            footer
+        }
+        .background(Theme.canvas)
+        .preferredColorScheme(.dark)
+    }
+
+    var topBar: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "camera.aperture").font(.system(size: 18, weight: .bold)).foregroundStyle(Theme.neon)
+                .shadow(color: Theme.neon.opacity(0.6), radius: 6)
+            Text("KIYO STUDIO").font(.system(size: 14, weight: .black)).tracking(3).foregroundStyle(Theme.text)
+            statusPill(m.extStatus.uppercased(), active: m.extReady)
+            Spacer()
+            if m.needsRestart {
+                Text("RESTART TO FINISH THE UPDATE").font(.system(size: 10, weight: .black)).foregroundStyle(.yellow)
+                Button("RESTART MAC…") { m.askRestart() }.buttonStyle(OutlineButtonStyle(color: .yellow))
+            }
+            Button("INSTALL") { m.onInstall() }.buttonStyle(OutlineButtonStyle())
+            Button("REMOVE") { m.onRemove() }.buttonStyle(OutlineButtonStyle(color: Theme.danger))
+        }
+        .padding(.horizontal, 18).padding(.vertical, 12)
+        .background(Theme.surface)
+        .overlay(Rectangle().fill(Theme.border).frame(height: 1), alignment: .bottom)
+    }
+
+    var previewPane: some View {
+        ZStack {
+            GridTexture()
+            if preview.running {
+                PreviewView(session: preview.session).padding(18)
+            } else {
+                VStack(spacing: 10) {
+                    Image(systemName: "video.slash").font(.system(size: 34)).foregroundStyle(Theme.secondary)
+                    Text(m.extReady ? "Starting the Kiyo Pro picture…" : "Install the Kiyo Pro camera to see the picture")
+                        .font(.system(size: 12)).foregroundStyle(Theme.secondary)
+                }
+            }
+            if m.coach.on { CoachOverlay(c: m.coach).padding(18) }
+            VStack {
+                HStack(spacing: 8) {
+                    if preview.running { liveTag }
+                    hudLabel(preview.running ? preview.deviceName.uppercased() : "NO SIGNAL")
+                    Spacer()
+                    if let fps = m.live["fps"] as? Double { hudLabel(String(format: "%.0f FPS", fps)) }
+                    if let faces = m.live["faces"] as? Int { hudLabel("\(faces) FACE\(faces == 1 ? "" : "S")") }
+                    if let g = m.live["gesture"] as? String, !g.isEmpty { effectChip("GESTURE: \(g.uppercased())") }
+                    if (m.live["crying"] as? Bool) == true { effectChip("POUT 😢") }
+                }
+                quickSwitches
+                Spacer()
+                HStack(spacing: 6) {
+                    ForEach(m.activeEffects) { a in
+                        ActiveChip(label: a.label, open: { m.tab = a.tab }, close: { a.off(&m.fx) })
+                    }
+                    Spacer()
+                }
+            }
+            .padding(26)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// One-click switches on the picture itself: Mirror, Eye contact, Follow me, Coach.
+    var quickSwitches: some View {
+        HStack(spacing: 8) {
+            quick("MIRROR", "arrow.left.and.right.righttriangle.left.righttriangle.right", m.fx.mirror) { m.fx.mirror.toggle() }
+            quick("EYE CONTACT", "eye", m.fx.eyes) { m.fx.eyes.toggle() }
+            quick("FOLLOW ME", "person.crop.square.badge.camera", m.fx.frame) { m.fx.frame.toggle() }
+            quick("SCREEN COACH", "graduationcap", m.coach.on) { m.coach.on ? m.stopCoach() : m.startCoach(); m.tab = "COACH" }
+            Spacer()
+        }
+    }
+
+    func quick(_ title: String, _ icon: String, _ on: Bool, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            HStack(spacing: 5) {
+                Image(systemName: icon).font(.system(size: 11, weight: .bold))
+                Text("\(title) \(on ? "ON" : "OFF")").font(.system(size: 10, weight: .black)).tracking(0.8)
+            }
+            .foregroundStyle(on ? Color.black : Theme.text)
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .background(on ? Theme.neon : Color.black.opacity(0.55))
+            .clipShape(RoundedRectangle(cornerRadius: 5))
+            .overlay(RoundedRectangle(cornerRadius: 5).stroke(on ? Theme.neon : Theme.border))
+        }
+        .buttonStyle(.plain)
+        .help("Turn \(title.lowercased()) \(on ? "off" : "on")")
+    }
+
+    var sidebar: some View {
+        VStack(spacing: 0) {
+            TabBar(items: ["CAMERA", "EFFECTS", "FUN", "COACH", "APP"], selection: $m.tab)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    switch m.tab {
+                    case "EFFECTS": effectsTab
+                    case "FUN": funTab
+                    case "COACH": CoachTab(m: m, c: m.coach)
+                    case "APP": appTab
+                    default: cameraTab
+                    }
+                }
+                .padding(16)
+            }
+            profileBar
+        }
+        .background(Theme.surface)
+    }
+
+    // CAMERA: the real camera's own controls.
+    @ViewBuilder var cameraTab: some View {
+        SectionHeader(title: m.hwCamera, trailing: "FW \(m.firmware)")
+        if m.hw.isEmpty {
+            Card { Text("Plug in a Razer Kiyo. kiyoctl talks to it directly, even while other apps use it.")
+                .font(.system(size: 11)).foregroundStyle(Theme.secondary) }
+        } else {
+            Card {
+                VStack(spacing: 12) {
+                    ToggleRow(title: "Auto focus", isOn: Binding(get: { m.hwAuto("auto-focus") },
+                                                                 set: { m.setHW("auto-focus", $0 ? 1 : 0) }))
+                    ToggleRow(title: "Auto white balance", isOn: Binding(get: { m.hwAuto("auto-white-balance-temp") },
+                                                                         set: { m.setHW("auto-white-balance-temp", $0 ? 1 : 0) }))
+                    ToggleRow(title: "Auto exposure", isOn: Binding(get: { (m.hw["auto-exposure-mode"]?.value ?? 1) != 1 },
+                                                                    set: { m.setHW("auto-exposure-mode", $0 ? 8 : 1) }))
+                    ToggleRow(title: "Backlight compensation", isOn: Binding(get: { m.hwAuto("backlight-compensation") },
+                                                                             set: { m.setHW("backlight-compensation", $0 ? 1 : 0) }))
+                }
+            }
+            Card {
+                VStack(spacing: 14) {
+                    ForEach(hwControls, id: \.key) { c in
+                        if let ctl = m.hw[c.key], let lo = ctl.min, let hi = ctl.max, hi > lo {
+                            NeonSlider(title: c.label, value: m.hwBinding(c.key), range: Double(lo)...Double(hi),
+                                       displayValue: "\(ctl.value)")
+                        }
+                    }
+                }
+            }
+            SectionHeader(title: "Zoom presets")
+            HStack {
+                ForEach([100, 110, 120, 140], id: \.self) { z in
+                    Button("\(Double(z) / 100, specifier: "%.1f")×") { m.setHW("zoom-abs", z) }
+                        .buttonStyle(OutlineButtonStyle(color: m.hw["zoom-abs"]?.value == z ? Theme.neon : Theme.secondary))
+                }
+            }
+            HStack {
+                Button("STRAIGHT LENS (197)") { m.setHW("focus-abs", 197) }.buttonStyle(OutlineButtonStyle())
+                Button("REFRESH") { m.refreshHardware() }.buttonStyle(OutlineButtonStyle(color: Theme.secondary))
+            }
+        }
+    }
+
+    // EFFECTS: picture, background, framing, eyes, lighting.
+    @ViewBuilder var effectsTab: some View {
+        SectionHeader(title: "Picture")
+        Card {
+            VStack(spacing: 12) {
+                NeonSlider(title: "Exposure", value: $m.fx.exposure, range: -1...1, displayValue: String(format: "%+.2f EV", m.fx.exposure))
+                NeonSlider(title: "Brightness", value: $m.fx.brightness, range: -0.3...0.3, displayValue: String(format: "%+.2f", m.fx.brightness))
+                NeonSlider(title: "Contrast", value: $m.fx.contrast, range: 0.6...1.6, displayValue: String(format: "%.2f", m.fx.contrast))
+                NeonSlider(title: "Saturation", value: $m.fx.saturation, range: 0...2, displayValue: String(format: "%.2f", m.fx.saturation))
+                NeonSlider(title: "Vibrance", value: $m.fx.vibrance, range: -1...1, displayValue: String(format: "%+.2f", m.fx.vibrance))
+                NeonSlider(title: "Warmth", value: $m.fx.warmth, range: -1...1, displayValue: String(format: "%+.2f", m.fx.warmth))
+                NeonSlider(title: "Tint", value: $m.fx.tint, range: -1...1, displayValue: String(format: "%+.2f", m.fx.tint))
+                NeonSlider(title: "Sharpen", value: $m.fx.sharpen, range: 0...2, displayValue: String(format: "%.2f", m.fx.sharpen))
+                ToggleRow(title: "Mirror", isOn: $m.fx.mirror)
+            }
+        }
+        SectionHeader(title: "Background")
+        HStack(spacing: 8) {
+            ForEach([("none", "person.crop.rectangle"), ("blur", "drop.halffull"),
+                     ("fixed", "photo"), ("dynamic", "sparkles"), ("custom", "square.and.arrow.down")], id: \.0) { b in
+                Button {
+                    m.fx.bg = b.0
+                    if b.0 == "fixed", !FXSettings.fixedScenes.contains(m.fx.scene) { m.fx.scene = "studio" }
+                    if b.0 == "dynamic", !FXSettings.dynamicScenes.contains(m.fx.scene) { m.fx.scene = "aurora" }
+                } label: {
+                    Card(active: m.fx.bg == b.0) {
+                        VStack(spacing: 6) {
+                            Image(systemName: b.1).font(.system(size: 16))
+                            Text(b.0.uppercased()).font(.system(size: 9, weight: .bold)).tracking(0.8)
+                        }
+                        .foregroundStyle(m.fx.bg == b.0 ? Theme.neon : Theme.secondary)
+                        .frame(maxWidth: .infinity)
+                    }
+                }.buttonStyle(.plain)
+            }
+        }
+        if m.fx.bg == "blur" {
+            Card { NeonSlider(title: "Blur", value: $m.fx.blur, range: 4...40, unit: "") }
+        }
+        if m.fx.bg == "fixed" { ChipPicker(items: FXSettings.fixedScenes, selection: $m.fx.scene) }
+        if m.fx.bg == "dynamic" { ChipPicker(items: FXSettings.dynamicScenes, selection: $m.fx.scene) }
+        if m.fx.bg == "custom" {
+            Card {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(m.fx.media.isEmpty ? "Your own picture or video (videos loop)." : "In use: \(m.fx.media.split(separator: "?").first ?? "")")
+                        .font(.system(size: 10)).foregroundStyle(Theme.secondary)
+                    Button("CHOOSE PICTURE OR VIDEO…") { m.chooseMedia() }.buttonStyle(OutlineButtonStyle())
+                    HStack(spacing: 6) {
+                        TextField("Paste a link to a picture or video", text: $m.mediaLink)
+                            .textFieldStyle(.roundedBorder).font(.system(size: 11))
+                        Button(m.mediaBusy ? "…" : "USE LINK") { m.downloadMedia() }.buttonStyle(OutlineButtonStyle()).disabled(m.mediaBusy)
+                    }
+                    Text("Free galleries: click a picture to use it.")
+                        .font(.system(size: 10)).foregroundStyle(Theme.secondary)
+                    GalleryView(g: m.gallery, busy: m.mediaBusy) { item, credit in m.useGallery(item, credit: credit) }
+                    Button("MORE FREE PHOTOS ON UNSPLASH") {
+                        if let u = URL(string: "https://unsplash.com/s/photos/virtual-background") { NSWorkspace.shared.open(u) }
+                    }.buttonStyle(OutlineButtonStyle(color: Theme.secondary))
+                }
+            }
+        }
+        SectionHeader(title: "Framing and eyes")
+        Card {
+            VStack(spacing: 12) {
+                ToggleRow(title: "Follow me", subtitle: "Keeps the main person centred and close", isOn: $m.fx.frame)
+                if m.fx.frame {
+                    NeonSlider(title: "Close-up", value: $m.fx.frameZoom, range: 1...2.5, displayValue: String(format: "%.1f×", m.fx.frameZoom))
+                }
+                ToggleRow(title: "Eye contact (beta)", subtitle: "Looks into the lens while you read the screen", isOn: $m.fx.eyes)
+                if m.fx.eyes { NeonSlider(title: "Strength", value: $m.fx.eyeStrength, range: 0...1, displayValue: String(format: "%.0f%%", m.fx.eyeStrength * 100)) }
+            }
+        }
+        SectionHeader(title: "Lighting")
+        ChipPicker(items: FXSettings.lights, selection: $m.fx.light)
+    }
+
+    // FUN: skins and gesture emojis.
+    @ViewBuilder var funTab: some View {
+        SectionHeader(title: "Skins")
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+            ForEach(Array(zip(FXSettings.skins, ["🚫", "🐶", "🐱", "🐰", "🕶️", "👑"])), id: \.0) { s in
+                Button { m.fx.skin = s.0 } label: {
+                    Card(active: m.fx.skin == s.0) {
+                        VStack(spacing: 4) {
+                            Text(s.1).font(.system(size: 22))
+                            Text(s.0.uppercased()).font(.system(size: 9, weight: .bold)).tracking(0.8)
+                                .foregroundStyle(m.fx.skin == s.0 ? Theme.neon : Theme.secondary)
+                        }.frame(maxWidth: .infinity)
+                    }
+                }.buttonStyle(.plain)
+            }
+        }
+        SectionHeader(title: "Gestures")
+        Card {
+            VStack(spacing: 10) {
+                ToggleRow(title: "🫶 Heart hands", subtitle: "Sends floating hearts", isOn: $m.fx.hearts)
+                ToggleRow(title: "👍 Thumbs up", subtitle: "Thumbs burst", isOn: $m.fx.thumbs)
+                ToggleRow(title: "✌️ Peace", subtitle: "Peace signs and sparkles", isOn: $m.fx.peace)
+                ToggleRow(title: "🤘 Rock on", subtitle: "Flames", isOn: $m.fx.rock)
+                ToggleRow(title: "🥺 Pout", subtitle: "A crying pout draws tears", isOn: $m.fx.tears)
+            }
+        }
+        Card { ToggleRow(title: "Show detection", subtitle: "Draws the face box and gesture name", isOn: $m.fx.debug) }
+    }
+
+    // APP: login, updates, cameras, about.
+    @ViewBuilder var appTab: some View {
+        SectionHeader(title: "App")
+        Card {
+            VStack(spacing: 10) {
+                ToggleRow(title: "Launch at login", subtitle: "Starts in the menu bar and re-applies your profile",
+                          isOn: Binding(get: { m.launchAtLogin }, set: { m.toggleLogin($0) }))
+                HStack {
+                    Button("CHECK FOR UPDATES") { m.checkUpdate() }.buttonStyle(OutlineButtonStyle())
+                    Button("OPEN BACKUPS") { m.openBackups() }.buttonStyle(OutlineButtonStyle(color: Theme.secondary))
+                    Spacer()
+                }
+            }
+        }
+        SectionHeader(title: "Version")
+        Card { VersionPanel(m: m) }
+        SectionHeader(title: "Cameras", trailing: "\(m.cameras.count) found")
+        ForEach(m.cameras, id: \.id) { c in
+            let using = m.fx.source == c.id || (m.fx.source.isEmpty && c.supported)
+            Button { m.fx.source = c.supported ? "" : c.id } label: {
+                Card(active: using) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(c.name).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.text)
+                            Spacer()
+                            Text(using ? "IN USE" : "USE THIS")
+                                .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                .foregroundStyle(using ? Theme.neon : Theme.secondary)
+                        }
+                        Text(c.id).font(.system(size: 9, design: .monospaced)).foregroundStyle(Theme.secondary)
+                        Text(c.note).font(.system(size: 10)).foregroundStyle(c.supported ? Theme.neon : Theme.secondary)
+                    }
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain).help("Film with \(c.name) in the Kiyo Pro camera")
+        }
+        Card {
+            Text("Kiyo Pro is a virtual camera with the effects built in. Click a camera above to film with it. Pick “Kiyo Pro” in Zoom, Teams, FaceTime, OBS or a browser. The real cameras keep working for any app at the same time.")
+                .font(.system(size: 10)).foregroundStyle(Theme.secondary)
+        }
+    }
+
+    var profileBar: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                Menu {
+                    ForEach(m.profiles, id: \.self) { p in Button(p) { m.switchProfile(p) } }
+                    Divider()
+                    Button("New profile…") { m.newProfile() }
+                } label: { Text("PROFILE: \(m.profile.uppercased())").font(.system(size: 10, weight: .bold)) }
+                    .menuStyle(.borderlessButton).fixedSize()
+                Spacer()
+                if m.fx != m.saved { Text("UNSAVED").font(.system(size: 9, weight: .bold, design: .monospaced)).foregroundStyle(Theme.danger) }
+            }
+            HStack(spacing: 8) {
+                Button("SAVE") { m.save() }.buttonStyle(OutlineButtonStyle())
+                Button("REVERT") { m.revert() }.buttonStyle(OutlineButtonStyle(color: Theme.secondary))
+                Button("RESET") { m.reset() }.buttonStyle(OutlineButtonStyle(color: Theme.danger))
+                Spacer()
+            }
+        }
+        .padding(14)
+        .background(Theme.raised)
+        .overlay(Rectangle().fill(Theme.border).frame(height: 1), alignment: .top)
+    }
+
+    var footer: some View {
+        HStack {
+            Text(m.message).font(.system(size: 10, design: .monospaced)).foregroundStyle(Theme.neon)
+            Spacer()
+            Text("Unofficial. Not affiliated with or endorsed by Razer Inc.")
+                .font(.system(size: 9)).foregroundStyle(Theme.secondary)
+        }
+        .padding(.horizontal, 16).padding(.vertical, 7)
+        .background(Theme.surface)
+        .overlay(Rectangle().fill(Theme.border).frame(height: 1), alignment: .top)
+    }
+}
+
+/// COACH: the screen coach for BIOS, firmware and OS updates.
+struct CoachTab: View {
+    @ObservedObject var m: StudioModel
+    @ObservedObject var c: ScreenCoach
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            SectionHeader(title: "Screen coach")
+            Card {
+                VStack(alignment: .leading, spacing: 10) {
+                    ToggleRow(title: "Coach", subtitle: "Point the Kiyo at the screen you are updating", isOn: Binding(
+                        get: { c.on }, set: { $0 ? m.startCoach() : m.stopCoach() }))
+                    ToggleRow(title: "Talk", subtitle: "Says each step out loud", isOn: $c.voice)
+                    Text("On-device AI reads the screen, says the next step and points at the key. It never presses keys or runs the update: you do every step.")
+                        .font(.system(size: 10)).foregroundStyle(Theme.secondary)
+                }
+            }
+            SectionHeader(title: "What are you doing?")
+            ChipPicker(items: Procedures.all.map(\.id), selection: $c.procedure)
+            Card {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(c.steps.enumerated()), id: \.offset) { i, s in
+                        HStack(spacing: 8) {
+                            Image(systemName: i < c.stepIndex ? "checkmark.circle.fill" : i == c.stepIndex ? "play.circle.fill" : "circle")
+                                .foregroundStyle(i <= c.stepIndex ? Theme.neon : Theme.secondary)
+                            Text("\(i + 1). \(s.title)").font(.system(size: 11, weight: i == c.stepIndex ? .bold : .regular))
+                                .foregroundStyle(i == c.stepIndex ? Theme.text : Theme.secondary)
+                            Spacer()
+                            if i == c.stepIndex { Text(s.key).font(.system(size: 10, weight: .black, design: .monospaced)).foregroundStyle(.yellow) }
+                        }
+                    }
+                }
+            }
+            if c.on {
+                Button("SAY IT AGAIN") { c.repeatStep() }.buttonStyle(OutlineButtonStyle())
+                SectionHeader(title: "Seen on screen")
+                Card {
+                    VStack(alignment: .leading, spacing: 3) {
+                        if !c.keys.isEmpty { Text("Keys: " + c.keys.joined(separator: "  ")).font(.system(size: 10, weight: .bold)).foregroundStyle(.yellow) }
+                        ForEach(c.seen, id: \.self) { Text($0).font(.system(size: 10, design: .monospaced)).foregroundStyle(Theme.secondary).lineLimit(1) }
+                        if c.seen.isEmpty { Text("No text yet. Fill the picture with the screen and hold still.").font(.system(size: 10)).foregroundStyle(Theme.secondary) }
+                    }
+                }
+                SectionHeader(title: "Log")
+                Card {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(c.log, id: \.self) { Text($0).font(.system(size: 10, design: .monospaced)).foregroundStyle(Theme.secondary) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct ActiveFX: Identifiable {
+    let label: String
+    let tab: String
+    let off: (inout FXSettings) -> Void
+    var id: String { label }
+}
+
+/// A removable effect chip: tap the name to open its settings, tap X to turn it off.
+struct ActiveChip: View {
+    let label: String
+    let open: () -> Void
+    let close: () -> Void
+    var body: some View {
+        HStack(spacing: 7) {
+            Button(action: open) {
+                Text(label).font(.system(size: 9, weight: .bold, design: .monospaced)).foregroundStyle(Theme.neon)
+            }.buttonStyle(.plain).help("Open \(label.lowercased()) settings")
+            Button(action: close) {
+                Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.neon)
+                    .frame(width: 14, height: 14).contentShape(Rectangle())
+            }.buttonStyle(.plain).help("Turn off \(label.lowercased())")
+        }
+        .padding(.leading, 9).padding(.trailing, 5).padding(.vertical, 4)
+        .background(Theme.canvas.opacity(0.8))
+        .overlay(AngularShape(cut: 4).stroke(Theme.neon.opacity(0.6)))
+    }
+}
+
+/// Which version runs, which is newest, what changes, and how far an install has got.
+struct VersionPanel: View {
+    @ObservedObject var m: StudioModel
+    var cameraBuild: String? { m.live["build"] as? String }
+    var newer: Bool { !m.latest.isEmpty && m.latest.compare(m.appVersion, options: .numeric) == .orderedDescending }
+
+    func row(_ k: String, _ v: String, _ good: Bool = true) -> some View {
+        HStack {
+            Text(k).font(.system(size: 10)).foregroundStyle(Theme.secondary)
+            Spacer()
+            Text(v).font(.system(size: 10, weight: .bold, design: .monospaced)).foregroundStyle(good ? Theme.neon : Theme.text)
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            row("This app", "\(m.appVersion) (build \(m.appBuild))")
+            row("Kiyo Pro camera running",
+                cameraBuild.map { "build \($0)" } ?? (m.needsRestart ? "restart needed" : m.extReady ? "running" : "not running"),
+                cameraBuild == m.appBuild)
+            if cameraBuild != nil && cameraBuild != m.appBuild {
+                Text("The camera still runs an older build. Click INSTALL, then restart if asked.")
+                    .font(.system(size: 10)).foregroundStyle(Theme.text)
+            }
+            row("Newest on GitHub", m.latest.isEmpty ? "click CHECK FOR UPDATES" : "\(m.latest)\(newer ? " (new)" : "")", !newer)
+            if newer && !m.latestNotes.isEmpty {
+                Text("COMING IN \(m.latest)").font(.system(size: 9, weight: .bold, design: .monospaced)).foregroundStyle(Theme.neon)
+                ForEach(m.latestNotes, id: \.self) { Text("• " + $0).font(.system(size: 10)).foregroundStyle(Theme.text) }
+            }
+            Text("IN THIS VERSION").font(.system(size: 9, weight: .bold, design: .monospaced)).foregroundStyle(Theme.secondary)
+                .padding(.top, 3)
+            ForEach(StudioModel.whatsNew, id: \.self) { Text("• " + $0).font(.system(size: 10)).foregroundStyle(Theme.text) }
+            if m.installStage > 0 || m.needsRestart {
+                Text("INSTALL PROGRESS").font(.system(size: 9, weight: .bold, design: .monospaced)).foregroundStyle(Theme.secondary)
+                    .padding(.top, 3)
+                let steps = ["Asked macOS", "Your OK", "Installed", m.needsRestart ? "Restart Mac" : "Running"]
+                HStack(spacing: 4) {
+                    ForEach(steps.indices, id: \.self) { i in
+                        let done = m.installStage > i + 1 || (i == 3 && m.installStage == 4)
+                        let now = !done && (m.installStage == i + 1 || (i == 3 && m.needsRestart))
+                        Text((done ? "✓ " : now ? "● " : "○ ") + steps[i])
+                            .font(.system(size: 9, weight: .bold, design: .monospaced))
+                            .foregroundStyle(done ? Theme.neon : now ? Theme.text : Theme.secondary)
+                            .padding(.horizontal, 6).padding(.vertical, 4)
+                            .overlay(AngularShape(cut: 3).stroke(done ? Theme.neon.opacity(0.6) : Theme.border))
+                    }
+                }
+            }
+        }
+    }
+}
