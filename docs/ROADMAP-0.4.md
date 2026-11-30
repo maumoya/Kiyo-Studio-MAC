@@ -1,6 +1,6 @@
 # kiyoctl 0.4 roadmap: Guard (security) and market gaps
 
-Status: **plan, waiting for the owner's OK.** Nothing here is built yet.
+Status: **approved by the owner 2026-11-30.** Built in 5 small PRs (section 5).
 Scope: driver security and the market-gap ranking. Camera scan, themes, masks and try-on belong to
 the Kiyo Studio 0.4 work and are not repeated here.
 
