@@ -21,10 +21,12 @@
   <a href="#results-measured-2026-11-29"><img src="assets/result-card.svg" alt="10 of 10 live checks pass on a Razer Kiyo; the focus move landed on target 3 of 3 times in 7.8 seconds; 15 camera controls; 0 drivers or kernel extensions installed (measured 2026-11-29)" width="760"></a>
 </p>
 
-# kiyoctl
+# kiyoctl: Razer Kiyo driver and camera settings for Mac
 
-Camera controls for the **Razer Kiyo** on macOS: focus, exposure, white balance, zoom and the rest.
-Razer ships no Mac software for this camera, so on a Mac it is stuck on auto everything. This fixes that.
+The missing **Razer Kiyo Mac driver** software: camera controls for the **Razer Kiyo webcam** on macOS
+(MacBook, iMac, Mac mini, Apple Silicon and Intel): focus, exposure, white balance, zoom and the rest.
+Razer ships no Mac software for this camera (Razer Synapse does not support it on macOS), so on a Mac it
+is stuck on auto everything. This fixes that, and it fixes the Kiyo's blurry, crooked focus.
 
 - One small C file, no dependencies, no kernel extension, no driver install, no admin rights.
 - Works **while another app is using the camera** (Zoom, OBS, Chrome, FaceTime).
@@ -33,6 +35,42 @@ Razer ships no Mac software for this camera, so on a Mac it is stuck on auto eve
 - Optional menu-bar app with sliders, and a watcher that puts your settings back when the camera is replugged.
 
 Not affiliated with or endorsed by Razer Inc. It never touches the camera's firmware.
+
+## FAQ: Razer Kiyo on Mac
+
+**Does the Razer Kiyo need a driver on Mac?**
+No driver is needed to *see* the picture: the Kiyo is a standard USB (UVC) webcam and macOS shows it in
+FaceTime, Photo Booth, Zoom, Teams, OBS and Chrome. What macOS lacks is any way to *change its settings*.
+kiyoctl is that missing piece, with no driver install and no kernel extension.
+
+**Is there Razer Synapse for Mac for the Kiyo?**
+No. Razer Synapse does not offer Kiyo camera settings on macOS. kiyoctl and its menu-bar app KiyoBar
+give you the same controls: focus, exposure, gain, white balance, brightness, contrast, saturation,
+sharpness, gamma, hue, backlight compensation, zoom and flicker (50/60 Hz).
+
+**Why is my Razer Kiyo blurry on a Mac?**
+Auto focus hunts, and the Kiyo's floating lens can sit crooked so one side is soft. Run
+`kiyoctl straight` (seats the lens straight at focus 197 and checks a 3x3 sharpness grid) or
+`kiyoctl autofocus` (finds the sharpest focus and locks it). See [Straight focus](#straight-focus-kiyo).
+
+**How do I turn off auto focus or auto exposure on a Razer Kiyo on Mac?**
+`kiyoctl focus 197` turns auto focus off and sets the focus. `kiyoctl set auto-exposure-mode 1` turns
+auto exposure off. `kiyoctl save` keeps your settings, and the watcher puts them back after a replug.
+
+**Razer Kiyo not detected or not working on MacBook?**
+Run `kiyoctl list`. See [Troubleshooting](#troubleshooting) for ports, camera permission and the
+locked-screen black picture.
+
+**Does it work with the Kiyo Pro, Kiyo X or other webcams?**
+It works with most USB (UVC) webcams. The Kiyo focus fixes are measured on the original Razer Kiyo
+(USB id 1532:0e03); Kiyo Pro and Kiyo X are UVC cameras too but are not measured here yet.
+
+**Is there a Razer Kiyo driver for iPhone or iPad (iOS)?**
+No app can change USB camera settings on iOS or iPadOS. The Kiyo works there with its automatic
+settings only. See [What it cannot do](#what-it-cannot-do).
+
+**Is it safe?**
+Open source (MIT), one C file, no admin rights, no network, no data collected, never touches firmware.
 
 ## Install
 
