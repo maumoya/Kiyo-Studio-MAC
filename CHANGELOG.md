@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+
+- Install status line shows the camera version and build.
+
 ## 0.3.0
 
 - Kiyo Studio: a "Kiyo Pro" virtual camera (macOS camera extension) with on-device effects: background blur or replace (your own file or picture link, or one click on a picture from the free Zoom and Microsoft Teams galleries shown in the app, with a credit line), studio light, neon, follow me.

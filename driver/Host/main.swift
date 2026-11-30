@@ -128,11 +128,11 @@ final class Controller: NSObject, NSApplicationDelegate, OSSystemExtensionReques
     func request(_ request: OSSystemExtensionRequest, didFinishWithResult result: OSSystemExtensionRequest.Result) {
         if request === propsRequest { return }
         if result == .completed {
-            say("Kiyo Pro camera installed.")
+            say("Kiyo Pro camera installed: version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?") build \(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?").")
             model?.installStage = 3
             verifyLive()
         } else {
-            say("The new Kiyo Pro camera is ready. Restart the Mac to finish (the old one keeps working until then).")
+            say("The new Kiyo Pro camera (version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?") build \(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?")) is ready. Restart the Mac to finish (the old one keeps working until then).")
             model?.installStage = 3
             model?.needsRestart = true
         }
