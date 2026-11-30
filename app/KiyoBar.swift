@@ -54,6 +54,7 @@ final class Tool {
 final class Panel: NSObject {
     let view = NSStackView()
     let status = NSTextField(labelWithString: "")
+    let lens = NSTextField(labelWithString: "")   // Kiyo: lens straight / crooked
     var sliders: [String: NSSlider] = [:], numbers: [String: NSTextField] = [:], checks: [String: NSButton] = [:]
     var pending: [String: Int] = [:]   // newest value per control still waiting to be sent
 
@@ -112,6 +113,13 @@ final class Panel: NSObject {
             let row = NSStackView(views: parts)
             row.spacing = 8
             view.addArrangedSubview(row)
+        }
+        if cam.name.contains("Kiyo") {
+            lens.font = .systemFont(ofSize: 12, weight: .semibold)
+            lens.stringValue = "Lens: checking…"
+            lens.textColor = .secondaryLabelColor
+            view.addArrangedSubview(NSStackView(views: [lens, buttons([("Straighten lens", #selector(straighten))])]))
+            checkLens()
         }
         view.addArrangedSubview(buttons([("Screen preset", #selector(screenPreset)), ("Defaults", #selector(defaults)), ("Save", #selector(save)), ("Load", #selector(load))]))
         view.addArrangedSubview(buttons([("Refresh", #selector(refresh)), ("Quit", #selector(quit))]))
@@ -173,6 +181,36 @@ final class Panel: NSObject {
             var r = Tool.run(["set", name, "8"])
             if !r.ok { r = Tool.run(["set", name, "2"]) }
             DispatchQueue.main.async { self.build(); self.status.stringValue = r.ok ? "auto exposure on" : r.out.trimmingCharacters(in: .whitespacesAndNewlines) }
+        }
+    }
+
+    /// Show what `kiyoctl straight --check` says: the 3x3 sharpness grid is even (straight) or not (crooked).
+    func checkLens() {
+        Tool.queue.async {
+            let r = Tool.run(["straight", "--check"])
+            let last = r.out.split(separator: "\n").last.map(String.init) ?? ""
+            DispatchQueue.main.async { self.showLens(r.ok, last) }
+        }
+    }
+
+    func showLens(_ ok: Bool, _ line: String) {
+        if line.hasPrefix("lens straight") || line.hasPrefix("lens held straight") {
+            lens.stringValue = "Lens straight ✓"; lens.textColor = .systemGreen
+        } else if line.hasPrefix("lens crooked") || line.hasPrefix("lens went crooked") {
+            lens.stringValue = "Lens crooked ✗"; lens.textColor = .systemRed
+        } else {
+            lens.stringValue = "Lens: unknown"; lens.textColor = .secondaryLabelColor
+        }
+        lens.toolTip = line
+    }
+
+    @objc func straighten() {
+        lens.stringValue = "Straightening…"; lens.textColor = .secondaryLabelColor
+        status.stringValue = "Kick to 232, set 197, check the picture (up to 6 tries)…"
+        Tool.queue.async {
+            let r = Tool.run(["straight"])
+            let last = r.out.split(separator: "\n").last.map(String.init) ?? ""
+            DispatchQueue.main.async { self.showLens(r.ok, last); self.status.stringValue = last }
         }
     }
 

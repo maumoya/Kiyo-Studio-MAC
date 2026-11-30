@@ -16,7 +16,7 @@ kiyo-sharp: kiyo-sharp.m
 	mv $@.new $@
 
 # The menu-bar app: one Swift file, with kiyoctl inside the bundle. Signed ad hoc (no developer account needed).
-app: kiyoctl app/KiyoBar.swift app/Info.plist
+app: kiyoctl kiyo-sharp app/KiyoBar.swift app/Info.plist
 	rm -rf $(APP) && mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources
 	swiftc -O -target arm64-apple-macos11 -o $(APP)/Contents/MacOS/KiyoBar.arm64 app/KiyoBar.swift
 	swiftc -O -target x86_64-apple-macos10.15 -o $(APP)/Contents/MacOS/KiyoBar.x86_64 app/KiyoBar.swift
@@ -24,6 +24,7 @@ app: kiyoctl app/KiyoBar.swift app/Info.plist
 	rm $(APP)/Contents/MacOS/KiyoBar.arm64 $(APP)/Contents/MacOS/KiyoBar.x86_64
 	cp app/Info.plist $(APP)/Contents/Info.plist
 	cp kiyoctl $(APP)/Contents/Resources/kiyoctl
+	cp kiyo-sharp $(APP)/Contents/Resources/kiyo-sharp
 	codesign --force --deep -s - $(APP)
 
 test: kiyoctl

@@ -2,13 +2,15 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSCameraUsageDescription</key>
+	<string>KiyoBar reads the picture only to check that the lens sits straight. Frames stay in memory and never leave this Mac.</string>
 	<key>CFBundleName</key><string>KiyoBar</string>
 	<key>CFBundleDisplayName</key><string>KiyoBar</string>
 	<key>CFBundleIdentifier</key><string>io.github.kiyoctl.KiyoBar</string>
 	<key>CFBundleExecutable</key><string>KiyoBar</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
-	<key>CFBundleShortVersionString</key><string>0.1.0</string>
-	<key>CFBundleVersion</key><string>1</string>
+	<key>CFBundleShortVersionString</key><string>0.2.0</string>
+	<key>CFBundleVersion</key><string>2</string>
 	<key>LSMinimumSystemVersion</key><string>10.15</string>
 	<key>LSUIElement</key><true/>
 	<key>NSHighResolutionCapable</key><true/>

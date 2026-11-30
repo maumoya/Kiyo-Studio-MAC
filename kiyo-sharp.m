@@ -6,6 +6,13 @@
  * Frames stay in memory: nothing is saved, nothing leaves the machine.
  *
  *   kiyo-sharp [vid:pid]     print one number
+ *   kiyo-sharp --grid [seconds] [--roi l,t,r,b] [vid:pid]
+ *                            keep the camera open and print, twice a second, a time in ms and
+ *                            9 numbers: sharpness of a 3x3 grid, left to right, top to bottom
+ *                            (99th percentile of the edge strength in each zone, 0 to 255).
+ *                            --roi grids only that part of the picture (fractions 0 to 1), e.g.
+ *                            the filmed screen, so blank wall or desk does not count as soft.
+ *                            `kiyoctl straight` reads this to see if the lens sits straight.
  *   kiyo-sharp --check       say whether this program may use the camera (never asks)
  *
  * Copyright (c) 2026 Mauricio Alonso Moya Tapia. MIT License, see LICENSE.
@@ -13,9 +20,13 @@
 #import <AVFoundation/AVFoundation.h>
 #import <CoreMedia/CoreMedia.h>
 #import <CoreVideo/CoreVideo.h>
+#include <signal.h>
+#include <sys/time.h>
 
 @interface Grabber : NSObject <AVCaptureVideoDataOutputSampleBufferDelegate>
 @property int seen;
+@property int grid;           /* 1: print the 3x3 grid instead of one number */
+@property double lastPrint;
 @property double best;
 @property dispatch_semaphore_t done;
 @end
@@ -44,11 +55,63 @@ static double sharpness_of(CVPixelBufferRef px) {
     return n ? sum / n : -1;
 }
 
+/* Sharpness of each zone of a 3x3 grid: the 99th percentile of |Laplacian| on the luma plane,
+   capped at 255. A lens that sits crooked in the Kiyo leaves one side soft, so one column drops. */
+static double roi[4] = {0, 0, 1, 1}; /* the part of the picture to grid: left, top, right, bottom as fractions */
+static int grid_of(CVPixelBufferRef px, int out[9]) {
+    CVPixelBufferLockBaseAddress(px, kCVPixelBufferLock_ReadOnly);
+    int planar = CVPixelBufferIsPlanar(px);
+    const uint8_t *base = planar ? CVPixelBufferGetBaseAddressOfPlane(px, 0) : CVPixelBufferGetBaseAddress(px);
+    long w = (long)(planar ? CVPixelBufferGetWidthOfPlane(px, 0) : CVPixelBufferGetWidth(px));
+    long h = (long)(planar ? CVPixelBufferGetHeightOfPlane(px, 0) : CVPixelBufferGetHeight(px));
+    long row = (long)(planar ? CVPixelBufferGetBytesPerRowOfPlane(px, 0) : CVPixelBufferGetBytesPerRow(px));
+    long L = (long)(w * roi[0]), T = (long)(h * roi[1]), R = (long)(w * roi[2]), B = (long)(h * roi[3]);
+    long rw = R - L, rh = B - T;
+    int ok = base && rw > 60 && rh > 60;
+    for (int j = 0; ok && j < 3; j++)
+        for (int i = 0; i < 3; i++) {
+            long x0 = L + rw * i / 3 + rw / 50 + 1, x1 = L + rw * (i + 1) / 3 - rw / 50 - 1;
+            long y0 = T + rh * j / 3 + rh / 50 + 1, y1 = T + rh * (j + 1) / 3 - rh / 50 - 1;
+            unsigned hist[256] = {0};
+            long cnt = 0;
+            for (long y = y0; y < y1; y++) {
+                const uint8_t *p = base + y * row;
+                for (long x = x0; x < x1; x++) {
+                    int e = abs(4 * p[x] - p[x - 1] - p[x + 1] - p[x - row] - p[x + row]);
+                    hist[e > 255 ? 255 : e]++;
+                    cnt++;
+                }
+            }
+            long acc = 0;
+            int e = 255;
+            for (; e > 0; e--) { acc += hist[e]; if (acc >= cnt / 100) break; }
+            out[j * 3 + i] = e;
+        }
+    CVPixelBufferUnlockBaseAddress(px, kCVPixelBufferLock_ReadOnly);
+    return ok;
+}
+
+static double now_ms(void) {
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    return tv.tv_sec * 1000.0 + tv.tv_usec / 1000.0;
+}
+
 @implementation Grabber
 - (void)captureOutput:(AVCaptureOutput *)o didOutputSampleBuffer:(CMSampleBufferRef)sb fromConnection:(AVCaptureConnection *)c {
     CVPixelBufferRef px = CMSampleBufferGetImageBuffer(sb);
     if (!px) return;
     self.seen++;
+    if (self.grid) {
+        double t = now_ms();
+        if (self.seen <= 6 || t - self.lastPrint < 500) return;
+        int z[9];
+        if (!grid_of(px, z)) return;
+        self.lastPrint = t;
+        printf("%.0f %d %d %d %d %d %d %d %d %d\n", t, z[0], z[1], z[2], z[3], z[4], z[5], z[6], z[7], z[8]);
+        fflush(stdout);
+        return;
+    }
     if (self.seen <= 6) return; /* let exposure and the stream settle */
     double s = sharpness_of(px);
     if (s > self.best) self.best = s;
@@ -79,6 +142,21 @@ static AVCaptureDevice *find_device(const char *pick) {
 int main(int argc, char **argv) {
     @autoreleasepool {
         const char *pick = argc > 1 ? argv[1] : NULL;
+        int grid = 0;
+        double grid_s = 0;
+        if (pick && !strcmp(pick, "--grid")) {
+            grid = 1;
+            int a = 2;
+            if (a < argc && !strchr(argv[a], ':') && strncmp(argv[a], "--", 2)) grid_s = atof(argv[a++]);
+            if (a + 1 < argc && !strcmp(argv[a], "--roi")) {
+                double r[4];
+                if (sscanf(argv[a + 1], "%lf,%lf,%lf,%lf", &r[0], &r[1], &r[2], &r[3]) == 4 && r[0] >= 0 && r[1] >= 0 && r[2] <= 1 && r[3] <= 1 && r[0] < r[2] && r[1] < r[3])
+                    memcpy(roi, r, sizeof roi);
+                else { fprintf(stderr, "kiyo-sharp: --roi takes left,top,right,bottom as fractions 0 to 1\n"); return 2; }
+                a += 2;
+            }
+            pick = a < argc ? argv[a] : NULL;
+        }
         AVAuthorizationStatus st = [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeVideo];
         if (pick && !strcmp(pick, "--check")) {
             const char *words[] = {"not asked yet (the first real run will ask)", "restricted by this Mac's settings",
@@ -108,11 +186,19 @@ int main(int argc, char **argv) {
         Grabber *g = [Grabber new];
         g.done = dispatch_semaphore_create(0);
         g.best = -1;
+        g.grid = grid;
+        signal(SIGPIPE, SIG_DFL); /* the reader went away: stop */
         [out setSampleBufferDelegate:g queue:dispatch_queue_create("kiyo-sharp", DISPATCH_QUEUE_SERIAL)];
         if (![session canAddInput:in] || ![session canAddOutput:out]) { fprintf(stderr, "kiyo-sharp: cannot start a capture\n"); return 1; }
         [session addInput:in];
         [session addOutput:out];
         [session startRunning];
+        if (grid) { /* until the time is up, or until the reader closes the pipe */
+            if (grid_s > 0) [NSThread sleepForTimeInterval:grid_s];
+            else for (;;) [NSThread sleepForTimeInterval:3600];
+            [session stopRunning];
+            return g.seen > 6 ? 0 : 1;
+        }
         long timed_out = dispatch_semaphore_wait(g.done, dispatch_time(DISPATCH_TIME_NOW, 8 * NSEC_PER_SEC));
         [session stopRunning];
         if (timed_out || g.best < 0) { fprintf(stderr, "kiyo-sharp: no frames from the camera\n"); return 1; }

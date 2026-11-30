@@ -14,17 +14,19 @@
 </p>
 
 <p align="center">
-  <img src="assets/demo.gif" width="720" alt="Demo: kiyoctl lists the Razer Kiyo, shows its controls, moves the focus to 190 and reads it back, then the live test passes.">
+  <img src="assets/demo.gif" width="720" alt="Demo: a Kiyo filming a computer screen looks blocky and soft on one side; after make install, kiyoctl straight seats the lens at focus 197, the 3x3 sharpness grid turns even, and a 120 s live-stream check matches 228 of 228 frames. Drawn animation (made by assets/make-demo.py, no real camera frames) using numbers from a real run.">
 </p>
 
 <p align="center">
   <a href="#results-measured-2026-11-29"><img src="assets/result-card.svg" alt="10 of 10 live checks pass on a Razer Kiyo; the focus move landed on target 3 of 3 times in 7.8 seconds; 15 camera controls; 0 drivers or kernel extensions installed (measured 2026-11-29)" width="760"></a>
 </p>
 
-# kiyoctl
+# kiyoctl: Razer Kiyo driver and camera settings for Mac
 
-Camera controls for the **Razer Kiyo** on macOS: focus, exposure, white balance, zoom and the rest.
-Razer ships no Mac software for this camera, so on a Mac it is stuck on auto everything. This fixes that.
+The missing **Razer Kiyo Mac driver** software: camera controls for the **Razer Kiyo webcam** on macOS
+(MacBook, iMac, Mac mini, Apple Silicon and Intel): focus, exposure, white balance, zoom and the rest.
+Razer ships no Mac software for this camera (Razer Synapse does not support it on macOS), so on a Mac it
+is stuck on auto everything. This fixes that, and it fixes the Kiyo's blurry, crooked focus.
 
 - One small C file, no dependencies, no kernel extension, no driver install, no admin rights.
 - Works **while another app is using the camera** (Zoom, OBS, Chrome, FaceTime).
@@ -33,6 +35,42 @@ Razer ships no Mac software for this camera, so on a Mac it is stuck on auto eve
 - Optional menu-bar app with sliders, and a watcher that puts your settings back when the camera is replugged.
 
 Not affiliated with or endorsed by Razer Inc. It never touches the camera's firmware.
+
+## FAQ: Razer Kiyo on Mac
+
+**Does the Razer Kiyo need a driver on Mac?**
+No driver is needed to *see* the picture: the Kiyo is a standard USB (UVC) webcam and macOS shows it in
+FaceTime, Photo Booth, Zoom, Teams, OBS and Chrome. What macOS lacks is any way to *change its settings*.
+kiyoctl is that missing piece, with no driver install and no kernel extension.
+
+**Is there Razer Synapse for Mac for the Kiyo?**
+No. Razer Synapse does not offer Kiyo camera settings on macOS. kiyoctl and its menu-bar app KiyoBar
+give you the same controls: focus, exposure, gain, white balance, brightness, contrast, saturation,
+sharpness, gamma, hue, backlight compensation, zoom and flicker (50/60 Hz).
+
+**Why is my Razer Kiyo blurry on a Mac?**
+Auto focus hunts, and the Kiyo's floating lens can sit crooked so one side is soft. Run
+`kiyoctl straight` (seats the lens straight at focus 197 and checks a 3x3 sharpness grid) or
+`kiyoctl autofocus` (finds the sharpest focus and locks it). See [Straight focus](#straight-focus-kiyo).
+
+**How do I turn off auto focus or auto exposure on a Razer Kiyo on Mac?**
+`kiyoctl focus 197` turns auto focus off and sets the focus. `kiyoctl set auto-exposure-mode 1` turns
+auto exposure off. `kiyoctl save` keeps your settings, and the watcher puts them back after a replug.
+
+**Razer Kiyo not detected or not working on MacBook?**
+Run `kiyoctl list`. See [Troubleshooting](#troubleshooting) for ports, camera permission and the
+locked-screen black picture.
+
+**Does it work with the Kiyo Pro, Kiyo X or other webcams?**
+It works with most USB (UVC) webcams. The Kiyo focus fixes are measured on the original Razer Kiyo
+(USB id 1532:0e03); Kiyo Pro and Kiyo X are UVC cameras too but are not measured here yet.
+
+**Is there a Razer Kiyo driver for iPhone or iPad (iOS)?**
+No app can change USB camera settings on iOS or iPadOS. The Kiyo works there with its automatic
+settings only. See [What it cannot do](#what-it-cannot-do).
+
+**Is it safe?**
+Open source (MIT), one C file, no admin rights, no network, no data collected, never touches firmware.
 
 ## Install
 
@@ -52,6 +90,8 @@ kiyoctl show                       # every control: value, range, default
 kiyoctl set brightness 140
 kiyoctl get zoom-abs
 kiyoctl focus 196                  # manual focus, the reliable way
+kiyoctl straight                   # seat the Kiyo lens straight (kick to 232, set 197, check, retry)
+kiyoctl straight --check           # only say whether the lens sits straight
 kiyoctl focus auto                 # hand focus back to the camera
 kiyoctl autofocus                  # find the sharpest focus and lock it
 kiyoctl preset screen              # steady picture for filming a monitor
@@ -99,6 +139,27 @@ this. It takes about eight seconds; that is the motor, not the program.
 
 If your Kiyo's picture is soft at every focus value, run `kiyoctl autofocus`, or `kiyoctl focus N` with a
 value near the top third of the range, and it will come back.
+
+## Straight focus (Kiyo)
+
+Between focus values of about 178 and 195, the Kiyo lens is half lifted and can tilt, so one side of
+the picture goes soft. From 196 up, it floats straight. Below 178, it rests on its stop: even, but soft.
+
+`kiyoctl straight` kicks the focus to 232, sets 197, and measures sharpness in a 3×3 grid over the
+picture. If the grid is even (the softest zone is at least 0.45 of the sharpest), the lens is straight
+and 197 goes into `~/.kiyoctl`. If not, it tries again, up to 6 times. Where the lens lands is partly
+random, so a second run a minute later can succeed after a first one fails.
+
+```sh
+kiyoctl straight                                  # seat and check, up to 6 tries
+kiyoctl straight --check                          # report only: exit 0 straight, 1 crooked, 3 unknown
+kiyoctl straight --roi 0.20,0.17,0.79,0.78        # judge only that part of the picture (fractions)
+kiyoctl straight --hold 120                       # then watch for 120 s without touching the lens
+```
+
+The grid needs edges to judge, so aim the camera at something detailed, such as a screen full of
+text. Zones that are dark or flat are left out; if too many are, the answer is `unknown`, not
+`crooked`. `kiyoctl focus 178` to `195` is refused on the Kiyo unless you add `--force`.
 
 ## Autofocus that locks
 
@@ -176,12 +237,13 @@ make test    # live test on a plugged-in camera; saves your settings first and p
 ## Results (measured 2026-11-29)
 
 One Razer Kiyo (`1532:0e03`) and one ASUS USB2.0 Webcam (`1bcf:2885`) on macOS 27, Apple silicon,
-`kiyoctl` 0.1.1. Small sample: one unit of each camera, one Mac.
+`kiyoctl` 0.1.1 (the straight-focus row: 0.2.0). Small sample: one unit of each camera, one Mac.
 
 | What | Result | How it was measured |
 |---|---|---|
 | Live checks on the Kiyo | 10 of 10 pass | `make test` with the camera plugged in and the menu-bar app built |
-| Focus move lands on the target | 3 of 3, 7.8 s each | `kiyoctl focus 190` three times, then `kiyoctl get focus-abs` |
+| Focus move lands on the target | 3 of 3, 7.8 s each | `kiyoctl focus 190` three times (0.1.1; 0.2.0 needs `--force` there, it is in the tilt zone), then `kiyoctl get focus-abs` |
+| Lens straight after `kiyoctl straight` | try 1 of 6, then even for 120 s: 228 of 228 frames, softest zone 32, sharpest 62 | `kiyoctl straight 197 --roi 0.20,0.17,0.79,0.78 --hold 120`, filming a screen of text |
 | Camera controls you can read and set | 15 on the Kiyo, 12 on the ASUS | `kiyoctl show --json` |
 | Drivers, kernel extensions or admin rights needed to run | 0 | it links only IOKit and CoreFoundation, which ship with macOS |
 

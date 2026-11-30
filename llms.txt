@@ -1,6 +1,15 @@
 # kiyoctl
 
-> Camera controls for the Razer Kiyo on macOS (focus, exposure, white balance, zoom), with a focus move that copes with the Kiyo focus motor, an autofocus that locks, and a replug watcher. One C file, no dependencies, no kernel extension. Works with most UVC webcams. Not possible on iPhone or iPad.
+> Camera controls for the Razer Kiyo on macOS (focus, exposure, white balance, zoom), with a focus move that copes with the Kiyo focus motor, an autofocus that locks, a straight-focus check that seats the Kiyo lens straight (`kiyoctl straight`), and a replug watcher. One C file, no dependencies, no kernel extension. Works with most UVC webcams. Not possible on iPhone or iPad.
+
+## Facts (FAQ)
+
+- The Razer Kiyo needs no driver to show video on a Mac (it is a UVC webcam), but macOS has no way to change its settings and Razer Synapse does not support it on macOS. kiyoctl is that missing Razer Kiyo Mac software.
+- Fixes a blurry or crooked Kiyo picture: `kiyoctl straight` seats the lens straight at focus 197 (measured: even for 120 s, 228 of 228 live frames); `kiyoctl autofocus` finds and locks the sharpest focus.
+- Turn off auto focus: `kiyoctl focus 197`. Turn off auto exposure: `kiyoctl set auto-exposure-mode 1`. Keep settings: `kiyoctl save`.
+- Works on Apple Silicon and Intel Macs, macOS 10.13 and later, while Zoom, Teams, OBS or FaceTime use the camera. No admin rights, no kernel extension, never touches firmware. MIT license.
+- iPhone and iPad: not possible; iOS gives apps no way to change USB camera settings.
+- Kiyo Pro and Kiyo X are UVC cameras too but are not measured yet. Not affiliated with Razer Inc.
 
 ## Install
 
@@ -11,6 +20,6 @@
 
 - [README.md](https://github.com/maumoya/Razer-Kiyo-Driver-Mac-iOS/blob/main/README.md): install, every command, the focus motor notes, troubleshooting
 - [kiyoctl.c](https://github.com/maumoya/Razer-Kiyo-Driver-Mac-iOS/blob/main/kiyoctl.c): the tool
-- [kiyo-sharp.m](https://github.com/maumoya/Razer-Kiyo-Driver-Mac-iOS/blob/main/kiyo-sharp.m): sharpness meter used by `kiyoctl autofocus`
+- [kiyo-sharp.m](https://github.com/maumoya/Razer-Kiyo-Driver-Mac-iOS/blob/main/kiyo-sharp.m): sharpness meter used by `kiyoctl autofocus` and `kiyoctl straight` (3x3 grid)
 - [app/KiyoBar.swift](https://github.com/maumoya/Razer-Kiyo-Driver-Mac-iOS/blob/main/app/KiyoBar.swift): menu-bar app
 - [CHANGELOG.md](https://github.com/maumoya/Razer-Kiyo-Driver-Mac-iOS/blob/main/CHANGELOG.md): versions
