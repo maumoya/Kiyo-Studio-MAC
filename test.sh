@@ -23,9 +23,4 @@ fi
 $K load "$T" >/dev/null
 ok "settings restored" "$($K get brightness)" "$b"
 [ -n "$f" ] && [ "$af" = 0 ] && ok "focus restored" "$($K get focus-abs)" "$f"
-A=KiyoBar.app/Contents/MacOS/KiyoBar
-if [ -x "$A" ]; then   # the menu-bar app, when it has been built (make app)
-  $A --poke brightness $n >/dev/null; ok "app slider reaches the camera" "$($K get brightness)" "$n"
-  $K set brightness $b
-fi
 rm -f "$T"; exit $fail   # the settings were already put back above

@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kiyo Pro Test</title>
+<style>
+:root{--bg:#090b0a;--panel:#121514;--line:#26302b;--neon:#44d62c;--text:#e8efe9;--dim:#8a968e;--bad:#ff4655}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:13px/1.4 -apple-system,system-ui,sans-serif}
+header{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px 18px;border-bottom:1px solid var(--line);background:var(--panel)}
+h1{font-size:14px;letter-spacing:3px;margin:0;font-weight:900}h1 b{color:var(--neon)}
+select,button{background:var(--bg);color:var(--text);border:1px solid var(--line);padding:6px 10px;font:inherit;border-radius:3px}
+button:hover{border-color:var(--neon)}main{display:grid;grid-template-columns:1fr 380px;height:calc(100vh - 88px)}
+.stage{position:relative;display:flex;align-items:center;justify-content:center;background:#050605;min-width:0}
+video{max-width:100%;max-height:100%}.hud{position:absolute;top:14px;left:14px;display:flex;gap:6px;flex-wrap:wrap}
+.hud span{background:#000a;border:1px solid var(--line);padding:4px 8px;font:11px ui-monospace,monospace}
+.hud .live{background:var(--bad);border-color:var(--bad);font-weight:800}
+aside{border-left:1px solid var(--line);background:var(--panel);overflow:auto;padding:14px}
+h2{font-size:11px;letter-spacing:1.8px;color:var(--dim);margin:16px 0 8px}
+.row{display:flex;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}
+.row label{flex:1}.row small{display:block;color:var(--dim);font-size:11px}
+.row button{padding:3px 8px;font-size:11px}.row button.on.p{background:var(--neon);color:#000;border-color:var(--neon)}
+.row button.on.f{background:var(--bad);color:#fff;border-color:var(--bad)}
+footer{padding:6px 18px;font-size:10px;color:var(--dim);border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:12px}
+#score{color:var(--neon);font-weight:700}
+@media (max-width:800px){main{grid-template-columns:1fr;height:auto}.stage{height:56vw}aside{border-left:0}}
+</style></head><body>
+<header><h1>KIYO <b>PRO</b> TEST</h1>
+<select id="cam"></select><button id="start">Start camera</button><button id="stop">Stop</button>
+<span style="flex:1"></span><span id="score"></span><button id="export">Save results</button><button id="clear">Clear</button></header>
+<main><div class="stage"><video id="v" autoplay playsinline muted></video>
+<div class="hud"><span class="live" id="live" hidden>LIVE</span><span id="name">NO CAMERA</span><span id="res"></span><span id="fps"></span></div></div>
+<aside id="list"></aside></main>
+<footer><span>Runs only on this computer. The picture is never recorded or sent anywhere.</span><span>Unofficial. Not affiliated with Razer Inc.</span></footer>
+<script>
+const T=[
+["Camera",[["pick","Kiyo Pro shows up and plays here","Pick “Kiyo Pro” above, press Start"],["fps","Smooth picture","FPS meter stays near 30"],["other","Works while another app uses the Kiyo","Open FaceTime or Zoom at the same time"],["hw","Studio CAMERA sliders change the picture","Brightness, contrast, white balance, focus"],["zoom","Zoom presets 1.0 / 1.1 / 1.2 / 1.4×",""],["straight","Straight lens (197) is sharp edge to edge",""]]],
+["Picture",[["exp","Exposure, brightness, contrast",""],["col","Saturation, vibrance, warmth, tint",""],["sharp","Sharpen",""],["mirror","Mirror",""]]],
+["Background",[["blur","Blur keeps you sharp, blurs the room",""],["fixed","Fixed scenes: studio, grid, sunset, office",""],["dyn","Dynamic scenes: aurora, flow, bokeh, pulse","They move"]]],
+["AI",[["frame","Follow me keeps you centred","Walk left and right"],["close","Close-up slider zooms on you",""],["eyes","Eye contact looks into the lens","Read the screen; eyes should look at the camera"],["light","Lighting filters","warm, cool, studio, neon, sunset, noir, vivid"]]],
+["Fun",[["dog","Dog skin: ears, nose, tongue when mouth opens",""],["cat","Cat skin: ears and whiskers",""],["bunny","Bunny, shades and crown skins",""],["heart","🫶 Heart hands send hearts",""],["thumb","👍 Thumbs up",""],["peace","✌️ Peace",""],["rock","🤘 Rock on",""],["pout","🥺 Crying pout draws tears","Pucheros"]]],
+["App",[["save","Save, Revert, Reset work","Backups folder gets a copy"],["wake","Profile comes back after replug and sleep",""],["menubar","Menu bar icon and launch at login",""],["update","Check for updates; firmware shown",""],["cams","Camera list explains unsupported cameras",""]]]];
+const KEY="kiyo-test-v1";let R={};try{R=JSON.parse(localStorage.getItem(KEY)||"{}")}catch(e){}
+const store=()=>{try{localStorage.setItem(KEY,JSON.stringify(R))}catch(e){};score()};
+const list=document.getElementById("list");
+for(const[g,items]of T){const h=document.createElement("h2");h.textContent=g.toUpperCase();list.append(h);
+for(const[id,t,s]of items){const r=document.createElement("div");r.className="row";
+r.innerHTML=`<label>${t}${s?`<small>${s}</small>`:""}</label><button class="p">PASS</button><button class="f">FAIL</button>`;
+const[p,f]=r.querySelectorAll("button");const paint=()=>{p.classList.toggle("on",R[id]==="pass");f.classList.toggle("on",R[id]==="fail")};
+p.onclick=()=>{R[id]=R[id]==="pass"?undefined:"pass";paint();store()};f.onclick=()=>{R[id]=R[id]==="fail"?undefined:"fail";paint();store()};paint();list.append(r)}}
+function score(){const all=T.flatMap(x=>x[1]).length,v=Object.values(R).filter(Boolean),p=v.filter(x=>x==="pass").length,f=v.length-p;
+document.getElementById("score").textContent=`${p} pass · ${f} fail · ${all-v.length} left`}score();
+const v=document.getElementById("v"),cam=document.getElementById("cam");let stream;
+async function devices(){const d=(await navigator.mediaDevices.enumerateDevices()).filter(x=>x.kind==="videoinput");const cur=cam.value;
+cam.innerHTML="";for(const x of d){const o=new Option(x.label||"Camera (press Start to see names)",x.deviceId);if(cur?x.deviceId===cur:/kiyo pro/i.test(x.label))o.selected=true;cam.append(o)}}
+async function start(){stop();try{stream=await navigator.mediaDevices.getUserMedia({video:{deviceId:cam.value?{exact:cam.value}:undefined,width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30}}})}
+catch(e){document.getElementById("name").textContent="ERROR: "+e.name;return}
+v.srcObject=stream;const t=stream.getVideoTracks()[0];await devices();
+if(!/kiyo pro/i.test(t.label)){const k=[...cam.options].find(o=>/kiyo pro/i.test(o.text));if(k&&cam.value!==k.value){cam.value=k.value;return start()}}
+document.getElementById("name").textContent=t.label.toUpperCase();document.getElementById("live").hidden=false;
+const s=t.getSettings();document.getElementById("res").textContent=`${s.width}×${s.height}`}
+function stop(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;document.getElementById("live").hidden=true}
+let n=0,t0=performance.now();function tick(){n++;const t=performance.now();if(t-t0>=1000){document.getElementById("fps").textContent=stream?`${(n*1000/(t-t0)).toFixed(1)} FPS`:"";n=0;t0=t}
+v.requestVideoFrameCallback?v.requestVideoFrameCallback(tick):requestAnimationFrame(tick)}
+v.requestVideoFrameCallback?v.requestVideoFrameCallback(tick):requestAnimationFrame(tick);
+document.getElementById("start").onclick=start;document.getElementById("stop").onclick=stop;cam.onchange=start;
+document.getElementById("clear").onclick=()=>{R={};store();location.reload()};
+document.getElementById("export").onclick=()=>{const b=new Blob([JSON.stringify({date:new Date().toISOString(),results:R},null,1)],{type:"application/json"});
+const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="kiyo-test-results.json";a.click()};
+devices();navigator.mediaDevices.ondevicechange=devices;
+</script></body></html>

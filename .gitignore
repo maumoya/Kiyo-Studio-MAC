@@ -1,5 +1,7 @@
 /kiyoctl
 /kiyo-sharp
-KiyoBar.app/
 *.new
 .DS_Store
+/driver/build/
+/driver/KiyoDriver.xcodeproj/
+*.bak_diag

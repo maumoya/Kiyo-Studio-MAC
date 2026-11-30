@@ -44,7 +44,7 @@ FaceTime, Photo Booth, Zoom, Teams, OBS and Chrome. What macOS lacks is any way 
 kiyoctl is that missing piece, with no driver install and no kernel extension.
 
 **Is there Razer Synapse for Mac for the Kiyo?**
-No. Razer Synapse does not offer Kiyo camera settings on macOS. kiyoctl and its menu-bar app KiyoBar
+No. Razer Synapse does not offer Kiyo camera settings on macOS. kiyoctl and Kiyo Studio
 give you the same controls: focus, exposure, gain, white balance, brightness, contrast, saturation,
 sharpness, gamma, hue, backlight compensation, zoom and flicker (50/60 Hz).
 
@@ -79,7 +79,6 @@ You need the Xcode command line tools (`xcode-select --install`).
 ```sh
 make                 # builds kiyoctl and kiyo-sharp (Apple silicon + Intel)
 sudo make install    # copies both to /usr/local/bin  (optional)
-make app             # builds KiyoBar.app, the menu-bar sliders (optional)
 ```
 
 ## Use
@@ -115,13 +114,6 @@ kiyoctl save
 cp extras/com.kiyoctl.watch.plist ~/Library/LaunchAgents/
 launchctl load ~/Library/LaunchAgents/com.kiyoctl.watch.plist
 ```
-
-### Menu-bar app
-
-`make app`, then open `KiyoBar.app`. A camera icon appears in the menu bar with a slider per control,
-Auto switches for focus, exposure and white balance, and Screen preset / Defaults / Save / Load buttons.
-The app only runs the bundled `kiyoctl`, so both always agree. It is signed ad hoc; the first time,
-right-click it and choose Open.
 
 ## The Kiyo focus motor
 
@@ -228,7 +220,6 @@ been run on an Intel Mac or on an older macOS yet. Reports from other macOS vers
 |---|---|---|
 | `kiyoctl` | macOS 10.13 and later | all the controls |
 | `kiyo-sharp` | macOS 10.15 and later | only `kiyoctl autofocus` needs it; building it needs the macOS 14 SDK (Xcode 15) or newer |
-| `KiyoBar.app` | macOS 11 and later on Apple silicon, 10.15 and later on Intel | optional |
 
 ```sh
 make test    # live test on a plugged-in camera; saves your settings first and puts them back

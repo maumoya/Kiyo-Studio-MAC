@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0
+
+- Removed the KiyoBar menu-bar app. Kiyo Studio (the Mac app with the Kiyo Pro virtual camera) replaces it; `kiyoctl` stays for the command line.
+
 ## 0.2.0
 
 - `kiyoctl straight`: seats the Kiyo lens straight. It kicks the focus to 232, sets 197, checks that a 3×3 sharpness grid of the picture is even, and tries up to 6 times. `--check` only reports (`lens straight`, `crooked` or `unknown`), `--hold s` watches without touching the lens, `--roi l,t,r,b` limits the grid to part of the picture. A straight result is saved to `~/.kiyoctl`.
