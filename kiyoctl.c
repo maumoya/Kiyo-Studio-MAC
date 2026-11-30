@@ -17,10 +17,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/time.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
-#define VERSION "0.1.1"
+#define VERSION "0.2.0"
 #define RAZER_VID 0x1532
 #define KIYO_PID 0x0E03
 /* 0 means "the default port" on every macOS version; the named constant changed in macOS 12. */
@@ -277,13 +278,45 @@ static int focus_range(const Camera *cam, long *lo, long *hi) {
     return 0;
 }
 
-static int cmd_focus(const Camera *cam, const char *arg) {
+/* ---------- the Kiyo's floating lens ----------
+ *
+ * Measured on a Razer Kiyo filming a screen, auto focus off. The lens floats on its focus motor:
+ *   below ~178   the lens rests on its stop: even but soft
+ *   178 to 195   half lifted: it tilts, and one side of the picture goes soft within seconds
+ *   196 and up   it floats straight (197 is the sharpest straight spot at screen distance)
+ * Where it lands is partly random. Sending the same number again, or nudging it 1 to 4 steps,
+ * does not straighten a crooked landing. Kicking it far up (232) and coming back does.
+ */
+#define KIYO_KICK 232
+#define KIYO_STRAIGHT 197
+#define KIYO_TILT_LO 178
+#define KIYO_TILT_HI 195
+
+static int is_kiyo(const Camera *cam) { return cam->vid == RAZER_VID; }
+static int in_tilt(const Camera *cam, long f) { return is_kiyo(cam) && f >= KIYO_TILT_LO && f <= KIYO_TILT_HI; }
+
+static void tilt_warning(long f) {
+    fprintf(stderr, "kiyoctl: focus %ld is in the Kiyo's tilt zone (%d to %d): the lens tips and one side goes soft.\n"
+                    "         Use %d or higher (kiyoctl straight), or below %d.\n", f, KIYO_TILT_LO, KIYO_TILT_HI, KIYO_TILT_HI + 1, KIYO_TILT_LO);
+}
+
+/* Re-seat: kick the lens far up, then bring it to f. */
+static int seat(const Camera *cam, long f) {
+    long af = 1;
+    if (!get(cam, "auto-focus", GET_CUR, &af) || af) { set(cam, "auto-focus", 0, 1); pause_ms(300); }
+    if (!set(cam, "focus-abs", KIYO_KICK, 0)) return 0;
+    pause_ms(1300);
+    return set(cam, "focus-abs", f, 0);
+}
+
+static int cmd_focus(const Camera *cam, const char *arg, int force) {
     if (!strcmp(arg, "auto")) return set(cam, "auto-focus", 1, 0) ? 0 : 1;
     char *e;
     long target = strtol(arg, &e, 10), lo, hi, cur;
     if (*e || e == arg) { fprintf(stderr, "kiyoctl: focus takes a number or 'auto'\n"); return 2; }
     if (!focus_range(cam, &lo, &hi)) return 1;
     if (target < lo || target > hi) { fprintf(stderr, "kiyoctl: focus must be %ld to %ld\n", lo, hi); return 2; }
+    if (in_tilt(cam, target) && !force) { tilt_warning(target); fprintf(stderr, "         (add --force to move there anyway)\n"); return 2; }
     if (!focus_to(cam, target, lo, hi)) return 1;
     if (get(cam, "focus-abs", GET_CUR, &cur)) printf("focus %ld\n", cur);
     return 0;
@@ -354,6 +387,253 @@ static int cmd_autofocus(const Camera *cam, const char *score_cmd) {
     return 1;
 }
 
+/* ---------- straight: re-seat the lens until the picture is evenly sharp ---------- */
+
+static void profile_path(char *buf, size_t n, const char *arg);
+
+static double wall_ms(void) {
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    return tv.tv_sec * 1000.0 + tv.tv_usec / 1000.0;
+}
+
+/* kiyo-sharp from the folder this program is in (shell-quoted), else from the PATH. */
+static void sharp_cmd(char *def, size_t n) {
+    char self[PATH_MAX], real[PATH_MAX], *slash;
+    uint32_t len = sizeof self;
+    snprintf(def, n, "kiyo-sharp");
+    if (!_NSGetExecutablePath(self, &len) && realpath(self, real) && (slash = strrchr(real, '/'))) {
+        strcpy(slash + 1, "kiyo-sharp");
+        if (!access(real, X_OK)) { /* single-quoted for the shell; a ' in the path becomes '\'' */
+            size_t o = 0;
+            def[o++] = '\'';
+            for (const char *q = real; *q && o + 6 < n; q++) {
+                if (*q == '\'') { memcpy(def + o, "'\\''", 4); o += 4; }
+                else def[o++] = *q;
+            }
+            def[o++] = '\'';
+            def[o] = 0;
+        }
+    }
+}
+
+/* Next grid line from kiyo-sharp taken at or after `after` (ms). 0 when the stream ended. */
+static int grid_next(FILE *p, double after, int z[9]) {
+    char line[256];
+    while (fgets(line, sizeof line, p)) {
+        double t;
+        if (sscanf(line, "%lf %d %d %d %d %d %d %d %d %d", &t, &z[0], &z[1], &z[2], &z[3], &z[4], &z[5], &z[6], &z[7], &z[8]) == 10 && t >= after) return 1;
+    }
+    return 0;
+}
+
+static int cmp_int(const void *a, const void *b) { return *(const int *)a - *(const int *)b; }
+
+/* Median of 3 frames per zone, so one noisy frame does not decide. */
+static int grid_median(FILE *p, double after, int z[9]) {
+    int f[3][9];
+    for (int k = 0; k < 3; k++) if (!grid_next(p, k ? 0 : after, f[k])) return 0;
+    for (int i = 0; i < 9; i++) { int v[3] = {f[0][i], f[1][i], f[2][i]}; qsort(v, 3, sizeof v[0], cmp_int); z[i] = v[1]; }
+    return 1;
+}
+
+/* Zones with almost no edges: a flat, dark or covered picture there, which says nothing about the lens. */
+#define KIYO_BLANK 5
+static int blank_zones(const int z[9]) {
+    int n = 0;
+    for (int i = 0; i < 9; i++) if (z[i] < KIYO_BLANK) n++;
+    return n;
+}
+
+/* Enough textured zones to judge the lens: at least 5, with some on both the left and the right column. */
+static int judgeable(const int z[9]) {
+    int l = z[0] >= KIYO_BLANK || z[3] >= KIYO_BLANK || z[6] >= KIYO_BLANK;
+    int r = z[2] >= KIYO_BLANK || z[5] >= KIYO_BLANK || z[8] >= KIYO_BLANK;
+    return 9 - blank_zones(z) >= 5 && l && r;
+}
+
+/* Even: over the textured zones, the softest is at least `floor` and at least 0.45 of the sharpest.
+   Blank zones (no edges in the picture there) are left out. */
+static int grid_even(const int z[9], int floor, int *mn, int *mx) {
+    *mn = 255; *mx = 0;
+    for (int i = 0; i < 9; i++) {
+        if (z[i] < KIYO_BLANK) continue;
+        if (z[i] < *mn) *mn = z[i];
+        if (z[i] > *mx) *mx = z[i];
+    }
+    return judgeable(z) && *mn >= floor && *mn >= 0.45 * *mx;
+}
+
+static const char *soft_side(const int z[9]) {
+    double L = (z[0] + z[3] + z[6]) / 3.0, R = (z[2] + z[5] + z[8]) / 3.0, T = (z[0] + z[1] + z[2]) / 3.0, B = (z[6] + z[7] + z[8]) / 3.0;
+    if ((L < R ? L : R) < 0.5 * (L > R ? L : R)) return L < R ? "left" : "right";
+    if ((T < B ? T : B) < 0.5 * (T > B ? T : B)) return T < B ? "top" : "bottom";
+    return "";
+}
+
+static void print_grid(const char *lead, const int z[9], int even, int mn, int mx) {
+    printf("%sgrid %3d %3d %3d | %3d %3d %3d | %3d %3d %3d   min %d max %d  %s", lead, z[0], z[1], z[2], z[3], z[4], z[5], z[6], z[7], z[8], mn, mx,
+           even ? "even" : "uneven");
+    int b = blank_zones(z);
+    const char *s = even || !judgeable(z) ? "" : soft_side(z);
+    if (!judgeable(z)) printf(" (%d zones blank: screen off, flat or covered, cannot judge the lens)", b);
+    else if (b) printf(" (%d blank zone%s left out)", b, b == 1 ? "" : "s");
+    if (*s) printf(" (%s side soft)", s);
+    printf("\n");
+    fflush(stdout);
+}
+
+/* Replace (or add) `key=value` in the profile file. Keeps every other line. */
+static int profile_put(const char *path, const char *key, const char *value) {
+    char tmp[1100], line[256];
+    size_t kl = strlen(key);
+    snprintf(tmp, sizeof tmp, "%s.new", path);
+    FILE *in = fopen(path, "r"), *out = fopen(tmp, "w");
+    if (!out) { if (in) fclose(in); return 0; }
+    int done = 0;
+    while (in && fgets(line, sizeof line, in)) {
+        if (!strncmp(line, key, kl) && line[kl] == '=') { if (!done) fprintf(out, "%s=%s\n", key, value); done = 1; }
+        else fputs(line, out);
+    }
+    if (!done) fprintf(out, "%s=%s\n", key, value);
+    if (in) fclose(in);
+    fclose(out);
+    return rename(tmp, path) == 0;
+}
+
+/* The straight-roi line of the profile: the part of the picture that should be sharp (the filmed screen). */
+static int profile_roi(const char *path, char *roi, size_t n) {
+    char line[256];
+    FILE *f = fopen(path, "r");
+    if (!f) return 0;
+    int got = 0;
+    while (!got && fgets(line, sizeof line, f))
+        if (!strncmp(line, "straight-roi=", 13)) { line[strcspn(line, "\r\n")] = 0; snprintf(roi, n, "%s", line + 13); got = 1; }
+    fclose(f);
+    return got;
+}
+
+/*
+ * kiyoctl straight [n] [--check] [--hold s] [--min n] [--roi l,t,r,b] [--force]
+ *
+ * Keeps one picture stream open the whole time (opening the camera can itself move the lens),
+ * kicks the lens to 232, sets n (197 by default), and measures a 3x3 sharpness grid. Uneven:
+ * kick again with the next value of 197 196 197 198 196 197, up to 6 tries.
+ * Straight: the value goes into the profile, and --hold keeps watching for that many seconds.
+ */
+static int cmd_straight(const Camera *cam, int argc, char **argv) {
+    long target = KIYO_STRAIGHT, lo, hi;
+    int check = 0, force = 0, floor = 20;
+    double hold = 0;
+    char roi[64] = "", path[1024];
+    profile_path(path, sizeof path, NULL);
+    for (int i = 0; i < argc; i++) {
+        if (!strcmp(argv[i], "--check")) check = 1;
+        else if (!strcmp(argv[i], "--force")) force = 1;
+        else if (!strcmp(argv[i], "--hold") && i + 1 < argc) hold = atof(argv[++i]);
+        else if (!strcmp(argv[i], "--min") && i + 1 < argc) floor = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--roi") && i + 1 < argc) snprintf(roi, sizeof roi, "%s", argv[++i]);
+        else if (!strcmp(argv[i], "--profile") && i + 1 < argc) snprintf(path, sizeof path, "%s", argv[++i]);
+        else {
+            char *e;
+            target = strtol(argv[i], &e, 10);
+            if (*e || e == argv[i]) { fprintf(stderr, "kiyoctl: straight takes a focus number and --check, --hold s, --min n, --roi l,t,r,b, --profile file, --force\n"); return 2; }
+        }
+    }
+    for (const char *q = roi; *q; q++)
+        if (!strchr("0123456789.,", *q)) { fprintf(stderr, "kiyoctl: --roi takes left,top,right,bottom as fractions, e.g. 0.2,0.17,0.79,0.78\n"); return 2; }
+    int roi_given = roi[0] != 0;
+    if (!roi_given) profile_roi(path, roi, sizeof roi);
+    for (const char *q = roi; *q; q++) if (!strchr("0123456789.,", *q)) { roi[0] = 0; break; } /* a bad profile line is ignored */
+    if (!check) {
+        if (!focus_range(cam, &lo, &hi)) return 1;
+        if (target < lo || target > hi || KIYO_KICK > hi) { fprintf(stderr, "kiyoctl: focus must be %ld to %ld\n", lo, hi); return 2; }
+        if (in_tilt(cam, target) && !force) { tilt_warning(target); fprintf(stderr, "         (add --force to try it anyway)\n"); return 2; }
+        if (!is_kiyo(cam)) fprintf(stderr, "kiyoctl: straight is made for the Razer Kiyo's floating lens; trying it on this camera anyway\n");
+    }
+
+    char sh[4 * PATH_MAX + 64], cmd[4 * PATH_MAX + 200];
+    sharp_cmd(sh, sizeof sh);
+    double budget = check ? 12 : 70 + hold;
+    snprintf(cmd, sizeof cmd, "%s --grid %.0f%s%s %04x:%04x", sh, budget, roi[0] ? " --roi " : "", roi, cam->vid, cam->pid);
+    signal(SIGPIPE, SIG_IGN);
+    FILE *p = popen(cmd, "r");
+    int z[9], mn, mx, even = 0;
+    if (!p || !grid_median(p, 0, z)) {
+        fprintf(stderr, "kiyoctl: no picture from the camera (kiyo-sharp needs camera access: kiyo-sharp --check)\n");
+        if (p) pclose(p);
+        return 1;
+    }
+    even = grid_even(z, floor, &mn, &mx);
+    print_grid(check ? "" : "before  ", z, even, mn, mx);
+    if (check) {
+        long f = -1;
+        get(cam, "focus-abs", GET_CUR, &f);
+        int blank = !judgeable(z);
+        printf("lens %s (focus %ld%s)\n", even ? "straight" : blank ? "unknown, the picture is blank in places" : "crooked", f,
+               in_tilt(cam, f) ? ", in the tilt zone" : "");
+        pclose(p);
+        return even ? 0 : blank ? 3 : 1;
+    }
+
+    const long seq[6] = {0, -1, 0, +1, -1, 0};
+    long landed = -1;
+    for (int t = 0; t < 6 && landed < 0; t++) {
+        long f = target + seq[t];
+        if (f < lo || f > hi || in_tilt(cam, f)) f = target;
+        printf("try %d: kick to %d, set %ld\n", t + 1, KIYO_KICK, f);
+        fflush(stdout);
+        if (!seat(cam, f)) { pclose(p); return 1; }
+        double moved = wall_ms() + 2000; /* let the lens settle */
+        if (!grid_median(p, moved, z)) { fprintf(stderr, "kiyoctl: the picture stream stopped\n"); pclose(p); return 1; }
+        even = grid_even(z, floor, &mn, &mx);
+        print_grid("        ", z, even, mn, mx);
+        if (even) landed = f;
+    }
+    if (landed < 0 && !judgeable(z)) {
+        printf("lens unknown after 6 tries: too much of the picture is blank. Aim the camera at a screen full of text and run it again.\n");
+        pclose(p);
+        return 3;
+    }
+    if (landed < 0) {
+        printf("lens crooked after 6 tries. Wait a minute and run it again (the lens lands partly at random).\n");
+        pclose(p);
+        return 1;
+    }
+    char v[32];
+    snprintf(v, sizeof v, "%ld", landed);
+    int saved = !access(path, F_OK) && profile_put(path, "focus-abs", v) && profile_put(path, "auto-focus", "0");
+    if (saved && roi_given) profile_put(path, "straight-roi", roi);
+    printf("lens straight at focus %ld%s%s\n", landed, saved ? ", saved to " : "", saved ? path : "");
+    fflush(stdout);
+    if (hold <= 0) { pclose(p); return 0; }
+
+    /* hold: watch without touching the lens, and report how it kept */
+    printf("holding %.0f s without touching the lens\n", hold);
+    double start = wall_ms(), next = start + 10000;
+    int frames = 0, blanks = 0, uneven = 0, run = 0, worst_run = 0, lowest = 255, zmin[9];
+    for (int i = 0; i < 9; i++) zmin[i] = 255;
+    while (wall_ms() - start < hold * 1000) {
+        if (!grid_next(p, 0, z)) { fprintf(stderr, "kiyoctl: the picture stream stopped\n"); break; }
+        int e = grid_even(z, floor, &mn, &mx);
+        frames++;
+        if (!judgeable(z)) { blanks++; continue; } /* no edges to judge: neither straight nor crooked */
+        if (!e) { uneven++; run++; if (run > worst_run) worst_run = run; } else run = 0;
+        if (mn < lowest) lowest = mn;
+        for (int i = 0; i < 9; i++) if (z[i] < zmin[i]) zmin[i] = z[i];
+        if (wall_ms() >= next) { char lead[32]; snprintf(lead, sizeof lead, "  %3.0f s ", (wall_ms() - start) / 1000); print_grid(lead, z, e, mn, mx); next += 10000; }
+    }
+    double held = (wall_ms() - start) / 1000;
+    int judged = frames - blanks;
+    int ok = judged > 0 && worst_run < 6; /* crooked for 3 s or more counts as lost */
+    printf("hold %.0f s: %d frames (%d blank, not judged), %d uneven, longest uneven run %d frames, lowest zone %d\n", held, frames, blanks, uneven, worst_run, lowest);
+    printf("lowest per zone %d %d %d | %d %d %d | %d %d %d\n", zmin[0], zmin[1], zmin[2], zmin[3], zmin[4], zmin[5], zmin[6], zmin[7], zmin[8]);
+    if (!judged) printf("lens unknown, the picture was blank the whole time\n");
+    else printf("lens %s for %.0f s%s\n", ok ? "held straight" : "went crooked", held, blanks ? " (blank frames skipped)" : "");
+    pclose(p);
+    return ok ? 0 : 1;
+}
+
 static int cmd_reset(const Camera *cam) {
     int n = 0;
     for (int i = 0; i < NCONTROLS; i++) {
@@ -396,7 +676,13 @@ static int cmd_save(const Camera *cam, const char *arg) {
     int n = 0;
     for (int i = 0; i < NCONTROLS; i++) {
         long v;
-        if (uvc_request(cam, &CONTROLS[i], GET_CUR, &v)) { fprintf(f, "%s=%ld\n", CONTROLS[i].name, v); n++; }
+        if (!uvc_request(cam, &CONTROLS[i], GET_CUR, &v)) continue;
+        if (!strcmp(CONTROLS[i].name, "focus-abs") && in_tilt(cam, v)) {
+            fprintf(stderr, "kiyoctl: focus %ld is in the tilt zone, saving %d instead\n", v, KIYO_STRAIGHT);
+            v = KIYO_STRAIGHT;
+        }
+        fprintf(f, "%s=%ld\n", CONTROLS[i].name, v);
+        n++;
     }
     fclose(f);
     printf("saved %d controls to %s\n", n, path);
@@ -416,6 +702,7 @@ static int cmd_load(const Camera *cam, const char *arg) {
         if (line[0] == '#' || !eq) continue;
         *eq = 0;
         long v = strtol(eq + 1, NULL, 10);
+        if (!strncmp(line, "straight-", 9)) continue; /* settings for `kiyoctl straight`, not camera controls */
         if (!find_control(line)) { skipped++; continue; }
         if (!strcmp(line, "focus-abs")) { focus = v; continue; } /* done last, with the slack-free move */
         if (set(cam, line, v, 1)) n++; else skipped++;        /* a value governed by an auto switch is refused: fine */
@@ -424,7 +711,10 @@ static int cmd_load(const Camera *cam, const char *arg) {
     long af = 1;
     long flo, fhi;
     if (focus >= 0 && get(cam, "auto-focus", GET_CUR, &af) && af == 0 && get(cam, "focus-abs", GET_MIN, &flo) && get(cam, "focus-abs", GET_MAX, &fhi)) {
-        if (focus >= flo && focus <= fhi && focus_to(cam, focus, flo, fhi)) n++; else skipped++;
+        if (in_tilt(cam, focus)) { fprintf(stderr, "kiyoctl: saved focus %ld is in the tilt zone, using %d\n", focus, KIYO_STRAIGHT); focus = KIYO_STRAIGHT; }
+        /* the Kiyo: kick and come back, which seats the lens straight more often than a slow homed move */
+        int moved = is_kiyo(cam) ? seat(cam, focus) : focus_to(cam, focus, flo, fhi);
+        if (focus >= flo && focus <= fhi && moved) n++; else skipped++;
     }
     printf("loaded %d controls from %s (%d skipped)\n", n, path, skipped);
     return n ? 0 : 1;
@@ -516,6 +806,13 @@ static void usage(void) {
         "  kiyoctl set <control> <n>    change one value ('default' puts it back)\n"
         "  kiyoctl focus <n|auto>       manual focus that lands exactly, or auto focus on\n"
         "  kiyoctl autofocus [--score \"cmd\"]  find the sharpest focus by measuring the picture\n"
+        "  kiyoctl straight [n]         Kiyo: kick the lens to 232, set n (197), check the 3x3 sharpness\n"
+        "                               grid is even, retry up to 6 times, save n to the profile\n"
+        "      --check                  only measure: say if the lens sits straight or crooked\n"
+        "      --hold <s>               then watch for s seconds and report how it held\n"
+        "      --roi l,t,r,b            measure only this part of the picture (fractions), e.g. the\n"
+        "                               filmed screen; saved in the profile as straight-roi\n"
+        "      --min <n>                softest zone must be at least n (default 20)\n"
         "  kiyoctl preset screen        filming a monitor: short manual exposure, no glow\n"
         "  kiyoctl preset default       everything back to the camera's defaults\n"
         "  kiyoctl save [file]          write the current settings (default ~/.kiyoctl)\n"
@@ -562,24 +859,12 @@ int main(int argc, char **argv) {
     if (!strcmp(cmd, "show")) return cmd_show(cam, x && !strcmp(x, "--json"));
     if (!strcmp(cmd, "save")) return cmd_save(cam, x);
     if (!strcmp(cmd, "load")) return cmd_load(cam, x);
-    if (!strcmp(cmd, "focus") && x) return cmd_focus(cam, x);
+    if (!strcmp(cmd, "focus") && x) return cmd_focus(cam, x, y && !strcmp(y, "--force"));
+    if (!strcmp(cmd, "straight")) return cmd_straight(cam, argc - a, argv + a);
     if (!strcmp(cmd, "autofocus")) {
-        /* kiyo-sharp from the folder this program is in, else from the PATH */
-        char def[4 * PATH_MAX + 64], self[PATH_MAX], real[PATH_MAX], *slash;
-        uint32_t len = sizeof self;
-        snprintf(def, sizeof def, "kiyo-sharp %04x:%04x", cam->vid, cam->pid);
-        if (!_NSGetExecutablePath(self, &len) && realpath(self, real) && (slash = strrchr(real, '/'))) {
-            strcpy(slash + 1, "kiyo-sharp");
-            if (!access(real, X_OK)) { /* single-quoted for the shell; a ' in the path becomes '\'' */
-                size_t o = 0;
-                def[o++] = '\'';
-                for (const char *q = real; *q && o + 12 < sizeof def; q++) {
-                    if (*q == '\'') { memcpy(def + o, "'\\''", 4); o += 4; }
-                    else def[o++] = *q;
-                }
-                snprintf(def + o, sizeof def - o, "' %04x:%04x", cam->vid, cam->pid);
-            }
-        }
+        char sh[4 * PATH_MAX + 64], def[4 * PATH_MAX + 80];
+        sharp_cmd(sh, sizeof sh);
+        snprintf(def, sizeof def, "%s %04x:%04x", sh, cam->vid, cam->pid);
         return cmd_autofocus(cam, x && !strcmp(x, "--score") && y ? y : def);
     }
     if (!strcmp(cmd, "preset") && x) return cmd_preset(cam, x);
@@ -598,6 +883,7 @@ int main(int argc, char **argv) {
         } else {
             v = strtol(y, &e, 10);
             if (*e || e == y) { fprintf(stderr, "kiyoctl: '%s' is not a number\n", y); return 2; }
+            if (!strcmp(x, "focus-abs") && in_tilt(cam, v)) tilt_warning(v); /* raw set: warn, still do it */
         }
         return set(cam, x, v, 0) ? 0 : 1;
     }

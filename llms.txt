@@ -1,6 +1,6 @@
 # kiyoctl
 
-> Camera controls for the Razer Kiyo on macOS (focus, exposure, white balance, zoom), with a focus move that copes with the Kiyo focus motor, an autofocus that locks, and a replug watcher. One C file, no dependencies, no kernel extension. Works with most UVC webcams. Not possible on iPhone or iPad.
+> Camera controls for the Razer Kiyo on macOS (focus, exposure, white balance, zoom), with a focus move that copes with the Kiyo focus motor, an autofocus that locks, a straight-focus check that seats the Kiyo lens straight (`kiyoctl straight`), and a replug watcher. One C file, no dependencies, no kernel extension. Works with most UVC webcams. Not possible on iPhone or iPad.
 
 ## Install
 
@@ -11,6 +11,6 @@
 
 - [README.md](https://github.com/maumoya/Razer-Kiyo-Driver-Mac-iOS/blob/main/README.md): install, every command, the focus motor notes, troubleshooting
 - [kiyoctl.c](https://github.com/maumoya/Razer-Kiyo-Driver-Mac-iOS/blob/main/kiyoctl.c): the tool
-- [kiyo-sharp.m](https://github.com/maumoya/Razer-Kiyo-Driver-Mac-iOS/blob/main/kiyo-sharp.m): sharpness meter used by `kiyoctl autofocus`
+- [kiyo-sharp.m](https://github.com/maumoya/Razer-Kiyo-Driver-Mac-iOS/blob/main/kiyo-sharp.m): sharpness meter used by `kiyoctl autofocus` and `kiyoctl straight` (3x3 grid)
 - [app/KiyoBar.swift](https://github.com/maumoya/Razer-Kiyo-Driver-Mac-iOS/blob/main/app/KiyoBar.swift): menu-bar app
 - [CHANGELOG.md](https://github.com/maumoya/Razer-Kiyo-Driver-Mac-iOS/blob/main/CHANGELOG.md): versions

@@ -52,6 +52,8 @@ kiyoctl show                       # every control: value, range, default
 kiyoctl set brightness 140
 kiyoctl get zoom-abs
 kiyoctl focus 196                  # manual focus, the reliable way
+kiyoctl straight                   # seat the Kiyo lens straight (kick to 232, set 197, check, retry)
+kiyoctl straight --check           # only say whether the lens sits straight
 kiyoctl focus auto                 # hand focus back to the camera
 kiyoctl autofocus                  # find the sharpest focus and lock it
 kiyoctl preset screen              # steady picture for filming a monitor
@@ -99,6 +101,27 @@ this. It takes about eight seconds; that is the motor, not the program.
 
 If your Kiyo's picture is soft at every focus value, run `kiyoctl autofocus`, or `kiyoctl focus N` with a
 value near the top third of the range, and it will come back.
+
+## Straight focus (Kiyo)
+
+Between focus values of about 178 and 195, the Kiyo lens is half lifted and can tilt, so one side of
+the picture goes soft. From 196 up, it floats straight. Below 178, it rests on its stop: even, but soft.
+
+`kiyoctl straight` kicks the focus to 232, sets 197, and measures sharpness in a 3×3 grid over the
+picture. If the grid is even (the softest zone is at least 0.45 of the sharpest), the lens is straight
+and 197 goes into `~/.kiyoctl`. If not, it tries again, up to 6 times. Where the lens lands is partly
+random, so a second run a minute later can succeed after a first one fails.
+
+```sh
+kiyoctl straight                                  # seat and check, up to 6 tries
+kiyoctl straight --check                          # report only: exit 0 straight, 1 crooked, 3 unknown
+kiyoctl straight --roi 0.20,0.17,0.79,0.78        # judge only that part of the picture (fractions)
+kiyoctl straight --hold 120                       # then watch for 120 s without touching the lens
+```
+
+The grid needs edges to judge, so aim the camera at something detailed, such as a screen full of
+text. Zones that are dark or flat are left out; if too many are, the answer is `unknown`, not
+`crooked`. `kiyoctl focus 178` to `195` is refused on the Kiyo unless you add `--force`.
 
 ## Autofocus that locks
 
@@ -176,12 +199,13 @@ make test    # live test on a plugged-in camera; saves your settings first and p
 ## Results (measured 2026-11-29)
 
 One Razer Kiyo (`1532:0e03`) and one ASUS USB2.0 Webcam (`1bcf:2885`) on macOS 27, Apple silicon,
-`kiyoctl` 0.1.1. Small sample: one unit of each camera, one Mac.
+`kiyoctl` 0.1.1 (the straight-focus row: 0.2.0). Small sample: one unit of each camera, one Mac.
 
 | What | Result | How it was measured |
 |---|---|---|
 | Live checks on the Kiyo | 10 of 10 pass | `make test` with the camera plugged in and the menu-bar app built |
-| Focus move lands on the target | 3 of 3, 7.8 s each | `kiyoctl focus 190` three times, then `kiyoctl get focus-abs` |
+| Focus move lands on the target | 3 of 3, 7.8 s each | `kiyoctl focus 190` three times (0.1.1; 0.2.0 needs `--force` there, it is in the tilt zone), then `kiyoctl get focus-abs` |
+| Lens straight after `kiyoctl straight` | try 1 of 6, then even for 120 s: 228 of 228 frames, softest zone 32, sharpest 62 | `kiyoctl straight 197 --roi 0.20,0.17,0.79,0.78 --hold 120`, filming a screen of text |
 | Camera controls you can read and set | 15 on the Kiyo, 12 on the ASUS | `kiyoctl show --json` |
 | Drivers, kernel extensions or admin rights needed to run | 0 | it links only IOKit and CoreFoundation, which ship with macOS |
 
