@@ -975,9 +975,9 @@ final class FXEngine {
                 o = place(o, "tongue", anchor: CGPoint(x: 0.5, y: 0.95), at: mouth, width: d * 0.5, angle: a + 0.04 * sin(t * 7),
                           stretch: 0.55 + open * 0.75)
             }
-            o = place(o, "dogEar", anchor: CGPoint(x: 0.82, y: 0.2), at: f.at(-0.68, 1.08), width: d * 1.18 * near,
+            o = place(o, "dogEar", anchor: CGPoint(x: 0.82, y: 0.2), at: f.at(-0.74, 0.8), width: d * 1.18 * near,
                       angle: a + 0.08 + sway - lift * 0.35 + idle)
-            o = place(o, "dogEar", anchor: CGPoint(x: 0.82, y: 0.2), at: f.at(0.68, 1.08), width: d * 1.18 * far,
+            o = place(o, "dogEar", anchor: CGPoint(x: 0.82, y: 0.2), at: f.at(0.74, 0.8), width: d * 1.18 * far,
                       angle: a - 0.08 + sway + lift * 0.35 - idle, flip: true)
             o = place(o, "dogNose", anchor: CGPoint(x: 0.5, y: 0.55), at: nose, width: d * 0.62, angle: a)
         case "cat":

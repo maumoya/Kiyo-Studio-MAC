@@ -32,7 +32,7 @@ is stuck on auto everything. This fixes that, and it fixes the Kiyo's blurry, cr
 - Works **while another app is using the camera** (Zoom, OBS, Chrome, FaceTime).
 - Works with most other USB (UVC) webcams too.
 - Includes a focus move that copes with the Kiyo's focus motor (see [The Kiyo focus motor](#the-kiyo-focus-motor)).
-- Optional menu-bar app with sliders, and a watcher that puts your settings back when the camera is replugged.
+- Optional **Kiyo Studio** Mac app: a "Kiyo Pro" virtual camera with on-device effects, and a watcher that puts your settings back when the camera is replugged.
 
 Not affiliated with or endorsed by Razer Inc. It never touches the camera's firmware.
 
@@ -114,6 +114,27 @@ kiyoctl save
 cp extras/com.kiyoctl.watch.plist ~/Library/LaunchAgents/
 launchctl load ~/Library/LaunchAgents/com.kiyoctl.watch.plist
 ```
+
+## Kiyo Studio (Mac app and "Kiyo Pro" camera)
+
+Kiyo Studio installs a **Kiyo Pro** virtual camera (a macOS camera extension, no kernel extension) that any app
+(Zoom, Teams, Meet, FaceTime, OBS) can pick. Every effect runs on the Mac; camera frames never leave it.
+
+Build it with Xcode: `cd driver && python3 genproj.py && ./build.sh`, then open `KiyoDriver.app` and click **INSTALL**.
+Signing needs your own Apple team ID (set it in your environment; it is never stored in this repo).
+
+- **Camera**: every Kiyo control (focus, exposure, white balance, zoom), zoom presets, profiles, straight lens.
+- **Effects**: blur or replace the background. Use your own picture (a file or a picture link), or pick one from
+  the free [Zoom](https://www.zoom.com/en/products/virtual-meetings/features/virtual-background-library/) and
+  [Microsoft Teams](https://adoption.microsoft.com/en-us/microsoft-teams/custom-backgrounds-gallery/)
+  background pages. Studio light, neon, sharpen, follow me (auto framing).
+- **Switches** over the picture: mirror, eye contact, follow me, Screen Coach.
+- **Fun**: dog, cat and bunny skins (original art), shades and crown; hand gestures (heart, thumbs up, peace,
+  rock on) and a crying pout that draws tears.
+- **Coach**: Screen Coach. Point the Kiyo at a screen you cannot capture (a BIOS or firmware update, a boot
+  menu). It reads each step out loud and points at the key to press. It never runs an update or presses a key.
+- **Upgrade**: a newer app swaps in its camera by itself. macOS starts a swapped camera only after a restart,
+  so the app says "Restart to finish the update" and offers a **RESTART MAC** button.
 
 ## The Kiyo focus motor
 
@@ -232,7 +253,7 @@ One Razer Kiyo (`1532:0e03`) and one ASUS USB2.0 Webcam (`1bcf:2885`) on macOS 2
 
 | What | Result | How it was measured |
 |---|---|---|
-| Live checks on the Kiyo | 10 of 10 pass | `make test` with the camera plugged in and the menu-bar app built |
+| Live checks on the Kiyo | 10 of 10 pass | `make test` with the camera plugged in |
 | Focus move lands on the target | 3 of 3, 7.8 s each | `kiyoctl focus 190` three times (0.1.1; 0.2.0 needs `--force` there, it is in the tilt zone), then `kiyoctl get focus-abs` |
 | Lens straight after `kiyoctl straight` | try 1 of 6, then even for 120 s: 228 of 228 frames, softest zone 32, sharpest 62 | `kiyoctl straight 197 --roi 0.20,0.17,0.79,0.78 --hold 120`, filming a screen of text |
 | Camera controls you can read and set | 15 on the Kiyo, 12 on the ASUS | `kiyoctl show --json` |

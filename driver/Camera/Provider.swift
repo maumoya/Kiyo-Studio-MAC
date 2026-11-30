@@ -78,6 +78,7 @@ final class DeviceSource: NSObject, CMIOExtensionDeviceSource {
     private var formatDesc: CMFormatDescription!
     private var pool: CVPixelBufferPool!
     private var lastFrame = Date.distantPast
+    private var lastStatus = Date.distantPast
     private var idleTimer: DispatchSourceTimer?
     private let timerQueue = DispatchQueue(label: "kiyo.idle")
 
@@ -126,6 +127,12 @@ final class DeviceSource: NSObject, CMIOExtensionDeviceSource {
                                                         y: CGFloat(kHeight) / e.height))
         }
         send(fx.process(pb, img))
+        // CMIO caches property values, so push the live status (fps, faces, gesture) once a second.
+        if lastFrame.timeIntervalSince(lastStatus) >= 1 {
+            lastStatus = lastFrame
+            streamSource.stream.notifyPropertiesChanged(
+                [StreamSource.statusProp: CMIOExtensionPropertyState(value: fx.statusJSON as NSString as AnyObject)])
+        }
     }
 
     private var sent = 0

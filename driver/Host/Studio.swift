@@ -65,7 +65,7 @@ final class StudioModel: ObservableObject {
                     self.extStatus = "Kiyo Pro camera: on"
                 } else {
                     self.live = [:]; self.extReady = false
-                    self.extStatus = FXLink.stream() == nil ? "Kiyo Pro camera: not installed" : "Kiyo Pro camera: idle"
+                    self.extStatus = FXLink.stream() == nil ? (self.needsRestart ? "Kiyo Pro camera: restart needed" : "Kiyo Pro camera: not installed") : "Kiyo Pro camera: idle"
                 }
                 let present = fw != nil
                 self.firmware = fw ?? "n/a"

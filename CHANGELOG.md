@@ -2,6 +2,13 @@
 
 ## 0.3.0
 
+- Kiyo Studio: a "Kiyo Pro" virtual camera (macOS camera extension) with on-device effects: background blur or replace (your own file or picture link, plus links to the free Zoom and Microsoft Teams background pages), studio light, neon, follow me.
+- Switches over the picture: mirror, eye contact, follow me, Screen Coach.
+- Fun: redrawn dog, cat and bunny skins (original art: fur, rim light, glossy nose), shades, crown, hand gestures.
+- Tears: fewer false alarms. An open mouth never counts as a pout; a pout needs the mouth corners down and the mouth narrower than your usual face, held for about half a second.
+- Screen Coach tab: films a BIOS or update screen, reads each step out loud and points at the key. Never runs the update or presses keys.
+- Live status chips (FPS, faces, gesture) now update every second.
+- Upgrade: a newer app swaps in its camera; the app says "restart needed" and offers RESTART MAC, because macOS starts a swapped camera only at boot.
 - Removed the KiyoBar menu-bar app. Kiyo Studio (the Mac app with the Kiyo Pro virtual camera) replaces it; `kiyoctl` stays for the command line.
 
 ## 0.2.0

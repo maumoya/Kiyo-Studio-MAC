@@ -3,7 +3,7 @@ import hashlib, os
 def i(n): return hashlib.md5(n.encode()).hexdigest()[:24].upper()
 HOST, EXT = "io.github.kiyoctl.KiyoDriver", "io.github.kiyoctl.KiyoDriver.Camera"
 common = '''ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; CODE_SIGN_STYLE = Automatic;
-CURRENT_PROJECT_VERSION = 8; MARKETING_VERSION = 0.3.0; MACOSX_DEPLOYMENT_TARGET = 14.0; SDKROOT = macosx;
+CURRENT_PROJECT_VERSION = 9; MARKETING_VERSION = 0.3.0; MACOSX_DEPLOYMENT_TARGET = 14.0; SDKROOT = macosx;
 SWIFT_VERSION = 5.0; ENABLE_HARDENED_RUNTIME = YES; GENERATE_INFOPLIST_FILE = NO;'''
 def cfg(name, extra): return f'{i(name)} = {{isa = XCBuildConfiguration; buildSettings = {{{extra}}}; name = Release;}};'
 host = f'''CODE_SIGN_ENTITLEMENTS = Host/Host.entitlements; INFOPLIST_FILE = Host/Info.plist;
