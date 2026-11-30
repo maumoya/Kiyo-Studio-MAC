@@ -176,10 +176,17 @@ allowed. While `kiyoctl guard` runs, it also:
 - loads `~/.kiyoctl.d/<app>` (a file made with `kiyoctl save`), if there is one, when that app starts using
   the camera, and logs `profile-loaded`.
 
+`kiyoctl guard selftest` checks the installed Kiyo Studio and its camera: a valid signature, one signer on
+both, and no network entitlement on either. Kiyo Studio runs the same check at launch and shows **Signed ✓**
+in its menu (or what failed); a camera that fails its own check keeps sending the plain picture but runs no
+effects.
+
 Honest limits: a turned-away app gets no camera at all (one picture goes to every app, so there is no black
 picture for just one of them). The bypass warning cannot fire while apps use both cameras at once. The
 setting watch cannot tell who made a change, and auto-driven settings (focus, exposure, white balance on
 auto) are skipped. Any program running as you can change the allow-list; the guard logs every change.
+The signature check catches damaged and casually re-signed copies; someone who rebuilds the app can also
+remove the check, so it is not copy protection.
 
 ## Kiyo Studio (Mac app and "Kiyo Pro" camera)
 

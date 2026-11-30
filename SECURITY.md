@@ -30,3 +30,10 @@ Only the latest version on `main` is supported.
   own sandboxed defaults. It is not a lock against your own account: any program running as you can change
   it, and the guard logs every change. Per-app profiles run `kiyoctl load` on files in `~/.kiyoctl.d`,
   which only your account can write.
+- Signature self-check: Kiyo Studio and the camera extension validate their own code signature at run time
+  (strict validation, `anchor apple generic`, same Team ID on both). The Team ID is never in the source;
+  release builds may embed only its SHA-256 (`KIYO_TEAM_HASH`). A modified or re-signed copy shows "Not
+  genuine" in the menu, and its camera runs no effects. It is a tamper signal, not DRM: whoever can change
+  the binary can remove the check. `kiyoctl guard selftest` runs the same checks from outside.
+- No network for frames: CI runs `check-no-network.sh`, which fails if any target's entitlements ask for
+  network access or the camera code uses a networking API.

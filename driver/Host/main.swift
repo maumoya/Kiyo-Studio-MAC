@@ -52,6 +52,11 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate, OSSyste
         privacyItem.target = self
         privacyItem.image = NSImage(systemSymbolName: "video.slash", accessibilityDescription: "Camera off")
         menu.addItem(privacyItem)
+        let sig = SelfCheck.checkApp()
+        let sigItem = NSMenuItem(title: sig.ok ? "Signed ✓" : "Not genuine: \(sig.detail)", action: nil, keyEquivalent: "")
+        sigItem.isEnabled = false
+        menu.addItem(sigItem)
+        if !sig.ok { say("Kiyo Studio failed its signature check (\(sig.detail)). Get it again from the official release.") }
         menu.addItem(.separator())
         for (title, sel) in [("Mirror", #selector(toggleMirror)), ("Screen coach", #selector(toggleCoach)),
                              ("Background blur", #selector(toggleBlur)), ("Follow me", #selector(toggleFrame)),

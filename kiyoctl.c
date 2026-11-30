@@ -10,6 +10,7 @@
  */
 #include <CommonCrypto/CommonDigest.h>
 #include <CoreFoundation/CoreFoundation.h>
+#include <Security/Security.h>
 #include <CoreMediaIO/CMIOHardware.h>
 #include <IOKit/IOCFPlugIn.h>
 #include <IOKit/IOKitLib.h>
@@ -1514,13 +1515,71 @@ static void guard_extras_start(void) {
     pthread_create(&t, NULL, watch_settings, NULL);
 }
 
+/* 0.4 Guard G6/G7/C2: check the installed Kiyo Studio and its camera, the way they check themselves:
+ * strict signature, Apple-issued chain, one Team ID on both (read from the signatures, never stored here),
+ * and no network entitlement on either. */
+static int sig_report(const char *label, const char *path, char *team, size_t tn) {
+    CFURLRef url = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8 *)path, (CFIndex)strlen(path), true);
+    SecStaticCodeRef code = NULL;
+    OSStatus st = url ? SecStaticCodeCreateWithPath(url, kSecCSDefaultFlags, &code) : -1;
+    if (url) CFRelease(url);
+    team[0] = 0;
+    if (st != errSecSuccess) { printf("%-7s %s: missing\n", label, path); return 0; }
+    SecRequirementRef req = NULL;
+    SecRequirementCreateWithString(CFSTR("anchor apple generic"), kSecCSDefaultFlags, &req);
+    st = SecStaticCodeCheckValidity(code, kSecCSStrictValidate | kSecCSCheckAllArchitectures | kSecCSCheckNestedCode, req);
+    if (req) CFRelease(req);
+    CFDictionaryRef info = NULL;
+    SecCodeCopySigningInformation(code, kSecCSSigningInformation, &info);
+    int net = 0, sandbox = 0;
+    if (info) {
+        CFStringRef t = CFDictionaryGetValue(info, kSecCodeInfoTeamIdentifier);
+        if (t) CFStringGetCString(t, team, (CFIndex)tn, kCFStringEncodingUTF8);
+        CFDictionaryRef ent = CFDictionaryGetValue(info, kSecCodeInfoEntitlementsDict);
+        if (ent) {
+            CFIndex n = CFDictionaryGetCount(ent);
+            const void **keys = calloc((size_t)n + 1, sizeof *keys);
+            CFDictionaryGetKeysAndValues(ent, keys, NULL);
+            for (CFIndex i = 0; i < n; i++) {
+                char k[128];
+                if (!CFStringGetCString(keys[i], k, sizeof k, kCFStringEncodingUTF8)) continue;
+                if (!strncmp(k, "com.apple.security.network", 26)) net = 1;
+                if (!strcmp(k, "com.apple.security.app-sandbox")) sandbox = 1;
+            }
+            free(keys);
+        }
+        CFRelease(info);
+    }
+    CFRelease(code);
+    printf("%-7s %s\n        signature: %s; team: %s; network entitlement: %s; sandbox: %s\n", label, path,
+           st == errSecSuccess ? "ok" : "FAILED", team[0] ? team : "none", net ? "YES" : "none", sandbox ? "yes" : "no");
+    return st == errSecSuccess && team[0] && !net;
+}
+
+static int cmd_guard_selftest(const char *app) {
+    char ext[PATH_MAX], t1[32], t2[32];
+    if (!app) app = "/Applications/KiyoDriver.app";
+    snprintf(ext, sizeof ext, "%s/Contents/Library/SystemExtensions/io.github.kiyoctl.KiyoDriver.Camera.systemextension", app);
+    int a = sig_report("app", app, t1, sizeof t1);
+    int b = sig_report("camera", ext, t2, sizeof t2);
+    int same = t1[0] && !strcmp(t1, t2);
+    printf("same signer on both: %s\n", same ? "yes" : "NO");
+    int ok = a && b && same;
+    printf("selftest: %s\n", ok ? "ok" : "FAILED");
+    char d[PATH_MAX + 64];
+    snprintf(d, sizeof d, "result=%s; app=%s", ok ? "ok" : "failed", app);
+    guard_append("selftest", d);
+    return ok ? 0 : 1;
+}
+
 static int cmd_guard_main(int argc, char **argv) {
     const char *sub = argc > 0 ? argv[0] : NULL;
     if (!sub || !strcmp(sub, "--notify")) return cmd_guard(sub != NULL);
     if (!strcmp(sub, "verify")) return cmd_guard_verify();
     if (!strcmp(sub, "log")) return cmd_guard_log(argc > 1 ? argv[1] : NULL);
+    if (!strcmp(sub, "selftest")) return cmd_guard_selftest(argc > 1 ? argv[1] : NULL);
     if (!strcmp(sub, "note") && argc > 1) return guard_append("note", argv[1]) ? 0 : 1; /* used by tests */
-    fprintf(stderr, "kiyoctl: guard takes: (nothing), --notify, verify, log [n]\n");
+    fprintf(stderr, "kiyoctl: guard takes: (nothing), --notify, verify, log [n], selftest [app]\n");
     return 2;
 }
 
@@ -1549,6 +1608,7 @@ static void usage(void) {
         "                               app uses it, and cameras plugged in or out (~/.kiyoctl-guard.log)\n"
         "  kiyoctl guard verify         check that no line of the guard log was changed or removed\n"
         "  kiyoctl guard log [n]        print the guard log (last n lines)\n"
+        "  kiyoctl guard selftest [app] check Kiyo Studio's and the camera's signature, signer and network\n"
         "  kiyoctl privacy on|off       kill switch: the Kiyo Pro camera sends a black \"Camera off\"\n"
         "                               picture and closes the real camera (also: toggle, status)\n"
         "  kiyoctl allow [list]         which apps may use the Kiyo Pro camera (default: every app)\n"

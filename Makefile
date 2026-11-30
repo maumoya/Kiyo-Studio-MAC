@@ -6,7 +6,7 @@ CFLAGS ?= -O2 -Wall -Wextra
 all: kiyoctl kiyo-sharp
 
 kiyoctl: kiyoctl.c
-	$(CC) $(CFLAGS) $(ARCHS) -mmacosx-version-min=10.13 -o $@.new $< -framework IOKit -framework CoreFoundation -framework CoreMediaIO
+	$(CC) $(CFLAGS) $(ARCHS) -mmacosx-version-min=10.13 -o $@.new $< -framework IOKit -framework CoreFoundation -framework CoreMediaIO -framework Security
 	mv $@.new $@
 
 kiyo-sharp: kiyo-sharp.m

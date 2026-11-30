@@ -21,6 +21,12 @@
   (settings driven by an auto mode are skipped).
 - Per-app profiles: with `kiyoctl guard` running, `~/.kiyoctl.d/<app>` (a `kiyoctl save` file) is loaded
   when that app starts using the camera (`profile-loaded`).
+- Signature self-check: Kiyo Studio and the Kiyo Pro camera check their own code signature at run time
+  (strict, Apple-issued chain, same Team ID on both; the Team ID is read from the signature, never stored
+  in the source). The menu shows "Signed ✓"; a camera that fails sends the plain picture with no effects.
+  `kiyoctl guard selftest [app]` runs the same checks on the installed app and logs the result.
+- No network for frames: CI fails if any target gains a network entitlement or the camera code uses a
+  networking API (`check-no-network.sh`).
 - The 0.4 roadmap (Guard security, anti-cloning, market gaps) is in `docs/ROADMAP-0.4.md`.
 
 ## 0.3.1

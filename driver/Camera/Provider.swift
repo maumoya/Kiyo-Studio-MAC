@@ -2,6 +2,13 @@ import Foundation
 import CoreMediaIO
 import AVFoundation
 import CoreImage
+
+/// 0.4 Guard G7: checked once, at the first frame. See Shared/SelfCheck.swift.
+let signatureOK: Bool = {
+    let r = SelfCheck.checkSelf()
+    klog.notice("signature self-check: \(r.ok ? "ok" : r.detail, privacy: .public)")
+    return r.ok
+}()
 import IOKit.audio
 import os.log
 
@@ -175,7 +182,7 @@ final class DeviceSource: NSObject, CMIOExtensionDeviceSource {
             img = img.transformed(by: CGAffineTransform(scaleX: CGFloat(kWidth) / e.width,
                                                         y: CGFloat(kHeight) / e.height))
         }
-        send(fx.process(pb, img))
+        send(signatureOK ? fx.process(pb, img) : img)   // a tampered copy sends the plain picture, no effects
         // CMIO caches property values, so push the live status (fps, faces, gesture) once a second.
         if lastFrame.timeIntervalSince(lastStatus) >= 1 {
             lastStatus = lastFrame
