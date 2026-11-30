@@ -35,5 +35,11 @@ Only the latest version on `main` is supported.
   release builds may embed only its SHA-256 (`KIYO_TEAM_HASH`). A modified or re-signed copy shows "Not
   genuine" in the menu, and its camera runs no effects. It is a tamper signal, not DRM: whoever can change
   the binary can remove the check. `kiyoctl guard selftest` runs the same checks from outside.
+- Release hardening (`driver/release.sh`): Developer ID signature, hardened runtime with no
+  `get-task-allow`, Apple notarization and stapling, debug symbols stripped (the dSYM stays private), and
+  `SHA256SUMS` for every file, signed in CI with SLSA provenance (Sigstore). `kiyoctl verify` checks an
+  installed app against it. Release builds also call `PT_DENY_ATTACH` and log a debugger found at launch:
+  a speed bump that a skilled reverser gets around in minutes, not a protection to rely on. There is no
+  obfuscation, license server or phoning home.
 - No network for frames: CI runs `check-no-network.sh`, which fails if any target's entitlements ask for
   network access or the camera code uses a networking API.

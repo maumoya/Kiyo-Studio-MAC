@@ -54,6 +54,27 @@ enum SelfCheck {
         return check(s)
     }
 
+    /// 0.4 C5, light anti-debug. Only in builds made by driver/release.sh (KIYO_RELEASE); Debug and everyday
+    /// Release builds are untouched. PT_DENY_ATTACH turns away a debugger that tries to attach later, and
+    /// P_TRACED says whether one was already attached at launch. Honest limit: a skilled reverser gets
+    /// around both in minutes. The hardened runtime (no get-task-allow) is the real block; this is a speed bump.
+    @discardableResult
+    static func denyDebugger() -> Bool {
+        #if KIYO_RELEASE
+        var info = kinfo_proc(), size = MemoryLayout<kinfo_proc>.stride
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+        let traced = sysctl(&mib, 4, &info, &size, nil, 0) == 0 && (info.kp_proc.p_flag & P_TRACED) != 0
+        // Swift does not import ptrace(2); look it up in libc. PT_DENY_ATTACH is 31 in <sys/ptrace.h>.
+        typealias PtraceFn = @convention(c) (CInt, pid_t, UnsafeMutableRawPointer?, CInt) -> CInt
+        if let sym = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "ptrace") {   // RTLD_DEFAULT
+            _ = unsafeBitCast(sym, to: PtraceFn.self)(31, 0, nil, 0)
+        }
+        return traced
+        #else
+        return false
+        #endif
+    }
+
     /// Kiyo Studio: itself, the camera inside it, and the same Team ID on both.
     static func checkApp() -> Result {
         let me = checkSelf()

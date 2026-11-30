@@ -27,6 +27,11 @@
   `kiyoctl guard selftest [app]` runs the same checks on the installed app and logs the result.
 - No network for frames: CI fails if any target gains a network entitlement or the camera code uses a
   networking API (`check-no-network.sh`).
+- Hardened release: `driver/release.sh` builds a Developer ID signed, notarized and stapled Kiyo Studio
+  with the hardened runtime, debug symbols stripped (dSYM kept privately) and a light anti-debug
+  (`PT_DENY_ATTACH`, release builds only), and writes `SHA256SUMS`. The "App release" workflow re-hashes
+  the uploaded zip and signs the list with SLSA provenance. `kiyoctl verify SHA256SUMS [app]` checks an
+  installed app against it.
 - The 0.4 roadmap (Guard security, anti-cloning, market gaps) is in `docs/ROADMAP-0.4.md`.
 
 ## 0.3.1

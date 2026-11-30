@@ -1572,6 +1572,60 @@ static int cmd_guard_selftest(const char *app) {
     return ok ? 0 : 1;
 }
 
+/* 0.4 C3: check an installed Kiyo Studio against a release's SHA256SUMS. Lines are "<sha256>  <path>"; only
+ * paths inside KiyoDriver.app/ are checked (the zip line is for the download itself). A file the list does
+ * not name is not seen here; `kiyoctl guard selftest` (the code signature) covers that. */
+static int file_sha256_hex(const char *path, char out[65]) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    CC_SHA256_CTX c;
+    CC_SHA256_Init(&c);
+    unsigned char buf[65536], d[CC_SHA256_DIGEST_LENGTH];
+    size_t r;
+    while ((r = fread(buf, 1, sizeof buf, f)) > 0) CC_SHA256_Update(&c, buf, (CC_LONG)r);
+    int err = ferror(f);
+    fclose(f);
+    if (err) return 0;
+    CC_SHA256_Final(d, &c);
+    for (int i = 0; i < CC_SHA256_DIGEST_LENGTH; i++) snprintf(out + 2 * i, 3, "%02x", d[i]);
+    return 1;
+}
+
+static int cmd_verify(int argc, char **argv) {
+    if (argc < 1) { fprintf(stderr, "kiyoctl: verify takes: <SHA256SUMS> [app]\n"); return 2; }
+    const char *sums = argv[0], *app = argc > 1 ? argv[1] : "/Applications/KiyoDriver.app";
+    FILE *f = fopen(sums, "r");
+    if (!f) { fprintf(stderr, "kiyoctl: cannot read %s\n", sums); return 2; }
+    const char *pre = "KiyoDriver.app/";
+    char line[PATH_MAX + 128];
+    int checked = 0, bad = 0, ln = 0;
+    while (fgets(line, sizeof line, f)) {
+        ln++;
+        line[strcspn(line, "\r\n")] = 0;
+        if (!line[0]) continue;
+        char *name = line + 64;
+        int hex = strlen(line) > 66 && name[0] == ' ' && (name[1] == ' ' || name[1] == '*');
+        for (int i = 0; hex && i < 64; i++) if (!isxdigit((unsigned char)line[i])) hex = 0;
+        if (!hex) { fprintf(stderr, "kiyoctl: %s line %d is not \"<sha256>  <file>\"\n", sums, ln); fclose(f); return 2; }
+        *name = 0;
+        name += 2;
+        if (strncmp(name, pre, strlen(pre)) || strstr(name, "/../")) continue;
+        char path[PATH_MAX], got[65];
+        snprintf(path, sizeof path, "%s/%s", app, name + strlen(pre));
+        checked++;
+        if (!file_sha256_hex(path, got)) { printf("MISSING  %s\n", name); bad++; }
+        else if (strcasecmp(got, line)) { printf("CHANGED  %s\n", name); bad++; }
+    }
+    fclose(f);
+    if (!checked) { fprintf(stderr, "kiyoctl: %s lists no KiyoDriver.app files\n", sums); return 2; }
+    int ok = !bad;
+    printf("verify: %d files, %d changed or missing: %s\n", checked, bad, ok ? "ok" : "FAILED");
+    char d[PATH_MAX + 64];
+    snprintf(d, sizeof d, "result=%s; files=%d; bad=%d; app=%s", ok ? "ok" : "failed", checked, bad, app);
+    guard_append("verify", d);
+    return ok ? 0 : 1;
+}
+
 static int cmd_guard_main(int argc, char **argv) {
     const char *sub = argc > 0 ? argv[0] : NULL;
     if (!sub || !strcmp(sub, "--notify")) return cmd_guard(sub != NULL);
@@ -1613,7 +1667,8 @@ static void usage(void) {
         "                               picture and closes the real camera (also: toggle, status)\n"
         "  kiyoctl allow [list]         which apps may use the Kiyo Pro camera (default: every app)\n"
         "  kiyoctl allow add|remove <id>  e.g. com.google.Chrome; others are refused the camera\n"
-        "  kiyoctl allow off            every app may use it again\n\n"
+        "  kiyoctl allow off            every app may use it again\n"
+        "  kiyoctl verify <SHA256SUMS> [app]  check the installed Kiyo Studio against a release's hashes\n\n"
         "  -d <n | vid:pid>             pick a camera (default: a Razer Kiyo, else the first)\n\n"
         "Works while another app is using the camera. Changes no firmware.\n", VERSION);
 }
@@ -1629,6 +1684,7 @@ int main(int argc, char **argv) {
     if (!strcmp(cmd, "guard")) return cmd_guard_main(argc - a, argv + a); /* every camera, through CoreMediaIO */
     if (!strcmp(cmd, "privacy")) return cmd_privacy(argc - a, argv + a);
     if (!strcmp(cmd, "allow")) return cmd_allow(argc - a, argv + a);
+    if (!strcmp(cmd, "verify")) return cmd_verify(argc - a, argv + a);
 
     Camera cams[16];
     int n = find_cameras(cams, 16);

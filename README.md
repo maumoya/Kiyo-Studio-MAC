@@ -188,6 +188,19 @@ auto) are skipped. Any program running as you can change the allow-list; the gua
 The signature check catches damaged and casually re-signed copies; someone who rebuilds the app can also
 remove the check, so it is not copy protection.
 
+### Check an official build
+
+Official Kiyo Studio releases come with `SHA256SUMS` (the hash of the zip and of every file in the app),
+signed by this repo's release workflow with SLSA provenance (Sigstore). After installing, run:
+
+    kiyoctl verify SHA256SUMS            # checks /Applications/KiyoDriver.app
+    kiyoctl verify SHA256SUMS path/to/KiyoDriver.app
+
+It prints `CHANGED` or `MISSING` for each file that differs and logs the result in the guard log. Release
+builds are signed with a Developer ID, notarized by Apple, stripped of debug symbols and built with the
+hardened runtime, so macOS itself refuses a modified copy. Release builds also turn away a debugger that
+tries to attach (a speed bump, not a lock).
+
 ## Kiyo Studio (Mac app and "Kiyo Pro" camera)
 
 Kiyo Studio installs a **Kiyo Pro** virtual camera (a macOS camera extension, no kernel extension) that any app

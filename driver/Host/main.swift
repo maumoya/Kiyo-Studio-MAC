@@ -214,6 +214,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate, OSSyste
     }
 }
 
+if SelfCheck.denyDebugger() { NSLog("kiyo: a debugger was attached at launch") }
 let app = NSApplication.shared
 let controller = Controller()
 app.delegate = controller
