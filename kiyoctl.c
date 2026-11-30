@@ -14,6 +14,7 @@
 #include <IOKit/usb/IOUSBLib.h>
 #include <mach-o/dyld.h>
 #include <signal.h>
+#include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -398,6 +399,42 @@ static double wall_ms(void) {
 }
 
 /* kiyo-sharp from the folder this program is in (shell-quoted), else from the PATH. */
+/* Path to kiyo-sharp: next to this binary if it is there, else found on PATH. */
+static void sharp_path(char *out, size_t n) {
+    char self[PATH_MAX], real[PATH_MAX], *slash;
+    uint32_t len = sizeof self;
+    snprintf(out, n, "kiyo-sharp");
+    if (!_NSGetExecutablePath(self, &len) && realpath(self, real) && (slash = strrchr(real, '/'))) {
+        strcpy(slash + 1, "kiyo-sharp");
+        if (!access(real, X_OK)) snprintf(out, n, "%s", real);
+    }
+}
+
+/* Start kiyo-sharp with an argument list (no shell) and read its output. */
+extern char **environ;
+static pid_t grid_pid = -1;
+static FILE *grid_open(char *const args[]) {
+    int fd[2];
+    posix_spawn_file_actions_t fa;
+    if (pipe(fd)) return NULL;
+    posix_spawn_file_actions_init(&fa);
+    posix_spawn_file_actions_adddup2(&fa, fd[1], STDOUT_FILENO);
+    posix_spawn_file_actions_addclose(&fa, fd[0]);
+    posix_spawn_file_actions_addclose(&fa, fd[1]);
+    int r = posix_spawnp(&grid_pid, args[0], &fa, NULL, args, environ);
+    posix_spawn_file_actions_destroy(&fa);
+    close(fd[1]);
+    if (r) { close(fd[0]); grid_pid = -1; return NULL; }
+    return fdopen(fd[0], "r");
+}
+static int grid_close(FILE *p) {
+    int st = -1;
+    if (p) fclose(p);
+    if (grid_pid > 0) { kill(grid_pid, SIGTERM); waitpid(grid_pid, &st, 0); }
+    grid_pid = -1;
+    return st;
+}
+
 static void sharp_cmd(char *def, size_t n) {
     char self[PATH_MAX], real[PATH_MAX], *slash;
     uint32_t len = sizeof self;
@@ -552,16 +589,18 @@ static int cmd_straight(const Camera *cam, int argc, char **argv) {
         if (!is_kiyo(cam)) fprintf(stderr, "kiyoctl: straight is made for the Razer Kiyo's floating lens; trying it on this camera anyway\n");
     }
 
-    char sh[4 * PATH_MAX + 64], cmd[4 * PATH_MAX + 200];
-    sharp_cmd(sh, sizeof sh);
+    char sh[PATH_MAX], secs[32], ids[16];
+    sharp_path(sh, sizeof sh);
     double budget = check ? 12 : 70 + hold;
-    snprintf(cmd, sizeof cmd, "%s --grid %.0f%s%s %04x:%04x", sh, budget, roi[0] ? " --roi " : "", roi, cam->vid, cam->pid);
+    snprintf(secs, sizeof secs, "%.0f", budget);
+    snprintf(ids, sizeof ids, "%04x:%04x", cam->vid, cam->pid);
+    char *args[] = {sh, "--grid", secs, roi[0] ? "--roi" : ids, roi[0] ? roi : NULL, roi[0] ? ids : NULL, NULL};
     signal(SIGPIPE, SIG_IGN);
-    FILE *p = popen(cmd, "r");
+    FILE *p = grid_open(args);
     int z[9], mn, mx, even = 0;
     if (!p || !grid_median(p, 0, z)) {
         fprintf(stderr, "kiyoctl: no picture from the camera (kiyo-sharp needs camera access: kiyo-sharp --check)\n");
-        if (p) pclose(p);
+        if (p) grid_close(p);
         return 1;
     }
     even = grid_even(z, floor, &mn, &mx);
@@ -572,7 +611,7 @@ static int cmd_straight(const Camera *cam, int argc, char **argv) {
         int blank = !judgeable(z);
         printf("lens %s (focus %ld%s)\n", even ? "straight" : blank ? "unknown, the picture is blank in places" : "crooked", f,
                in_tilt(cam, f) ? ", in the tilt zone" : "");
-        pclose(p);
+        grid_close(p);
         return even ? 0 : blank ? 3 : 1;
     }
 
@@ -583,21 +622,21 @@ static int cmd_straight(const Camera *cam, int argc, char **argv) {
         if (f < lo || f > hi || in_tilt(cam, f)) f = target;
         printf("try %d: kick to %d, set %ld\n", t + 1, KIYO_KICK, f);
         fflush(stdout);
-        if (!seat(cam, f)) { pclose(p); return 1; }
+        if (!seat(cam, f)) { grid_close(p); return 1; }
         double moved = wall_ms() + 2000; /* let the lens settle */
-        if (!grid_median(p, moved, z)) { fprintf(stderr, "kiyoctl: the picture stream stopped\n"); pclose(p); return 1; }
+        if (!grid_median(p, moved, z)) { fprintf(stderr, "kiyoctl: the picture stream stopped\n"); grid_close(p); return 1; }
         even = grid_even(z, floor, &mn, &mx);
         print_grid("        ", z, even, mn, mx);
         if (even) landed = f;
     }
     if (landed < 0 && !judgeable(z)) {
         printf("lens unknown after 6 tries: too much of the picture is blank. Aim the camera at a screen full of text and run it again.\n");
-        pclose(p);
+        grid_close(p);
         return 3;
     }
     if (landed < 0) {
         printf("lens crooked after 6 tries. Wait a minute and run it again (the lens lands partly at random).\n");
-        pclose(p);
+        grid_close(p);
         return 1;
     }
     char v[32];
@@ -606,7 +645,7 @@ static int cmd_straight(const Camera *cam, int argc, char **argv) {
     if (saved && roi_given) profile_put(path, "straight-roi", roi);
     printf("lens straight at focus %ld%s%s\n", landed, saved ? ", saved to " : "", saved ? path : "");
     fflush(stdout);
-    if (hold <= 0) { pclose(p); return 0; }
+    if (hold <= 0) { grid_close(p); return 0; }
 
     /* hold: watch without touching the lens, and report how it kept */
     printf("holding %.0f s without touching the lens\n", hold);
@@ -630,7 +669,7 @@ static int cmd_straight(const Camera *cam, int argc, char **argv) {
     printf("lowest per zone %d %d %d | %d %d %d | %d %d %d\n", zmin[0], zmin[1], zmin[2], zmin[3], zmin[4], zmin[5], zmin[6], zmin[7], zmin[8]);
     if (!judged) printf("lens unknown, the picture was blank the whole time\n");
     else printf("lens %s for %.0f s%s\n", ok ? "held straight" : "went crooked", held, blanks ? " (blank frames skipped)" : "");
-    pclose(p);
+    grid_close(p);
     return ok ? 0 : 1;
 }
 

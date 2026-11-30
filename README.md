@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/demo.gif" width="720" alt="Demo: kiyoctl lists the Razer Kiyo, shows its controls, moves the focus to 190 and reads it back, then the live test passes.">
+  <img src="assets/demo.gif" width="720" alt="Demo: a Kiyo filming a computer screen looks blocky and soft on one side; after make install, kiyoctl straight seats the lens at focus 197, the 3x3 sharpness grid turns even, and a 120 s live-stream check matches 228 of 228 frames. Drawn animation (made by assets/make-demo.py, no real camera frames) using numbers from a real run.">
 </p>
 
 <p align="center">
