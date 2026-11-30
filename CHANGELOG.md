@@ -8,6 +8,7 @@
 - Tears: fewer false alarms. An open mouth never counts as a pout; a pout needs the mouth corners down and the mouth narrower than your usual face, held for about half a second.
 - Screen Coach tab: films a BIOS or update screen, reads each step out loud and points at the key. Never runs the update or presses keys.
 - Live status chips (FPS, faces, gesture) now update every second.
+- Active effect chips on the picture: click one to open its settings, click its X to turn it off.
 - Upgrade: a newer app swaps in its camera; the app says "restart needed" and offers RESTART MAC, because macOS starts a swapped camera only at boot.
 - Removed the KiyoBar menu-bar app. Kiyo Studio (the Mac app with the Kiyo Pro virtual camera) replaces it; `kiyoctl` stays for the command line.
 

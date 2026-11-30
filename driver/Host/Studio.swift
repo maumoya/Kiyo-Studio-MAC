@@ -267,14 +267,18 @@ final class StudioModel: ObservableObject {
         }.resume()
     }
 
-    var activeEffects: [String] {
-        var e: [String] = []
-        if fx.bg != "none" { e.append(fx.bg == "blur" ? "BLUR" : fx.bg == "custom" ? "MY BACKGROUND" : fx.scene.uppercased()) }
-        if fx.frame { e.append("FRAMING") }
-        if fx.eyes { e.append("EYE CONTACT") }
-        if fx.light != "natural" { e.append(fx.light.uppercased()) }
-        if fx.skin != "none" { e.append(fx.skin.uppercased()) }
-        if fx.mirror { e.append("MIRROR") }
+    /// Active effects shown on the picture: tap opens the tab, X turns it off.
+    var activeEffects: [ActiveFX] {
+        var e: [ActiveFX] = []
+        if fx.bg != "none" {
+            e.append(ActiveFX(label: fx.bg == "blur" ? "BLUR" : fx.bg == "custom" ? "MY BACKGROUND" : fx.scene.uppercased(),
+                              tab: "EFFECTS") { $0.bg = "none" })
+        }
+        if fx.frame { e.append(ActiveFX(label: "FRAMING", tab: "EFFECTS") { $0.frame = false }) }
+        if fx.eyes { e.append(ActiveFX(label: "EYE CONTACT", tab: "EFFECTS") { $0.eyes = false }) }
+        if fx.light != "natural" { e.append(ActiveFX(label: fx.light.uppercased(), tab: "EFFECTS") { $0.light = "natural" }) }
+        if fx.skin != "none" { e.append(ActiveFX(label: fx.skin.uppercased(), tab: "FUN") { $0.skin = "none" }) }
+        if fx.mirror { e.append(ActiveFX(label: "MIRROR", tab: "EFFECTS") { $0.mirror = false }) }
         return e
     }
 }
@@ -345,7 +349,12 @@ struct StudioView: View {
                 }
                 quickSwitches
                 Spacer()
-                HStack(spacing: 6) { ForEach(m.activeEffects, id: \.self) { effectChip($0) }; Spacer() }
+                HStack(spacing: 6) {
+                    ForEach(m.activeEffects) { a in
+                        ActiveChip(label: a.label, open: { m.tab = a.tab }, close: { a.off(&m.fx) })
+                    }
+                    Spacer()
+                }
             }
             .padding(26)
         }
@@ -668,5 +677,33 @@ struct CoachTab: View {
                 }
             }
         }
+    }
+}
+
+struct ActiveFX: Identifiable {
+    let label: String
+    let tab: String
+    let off: (inout FXSettings) -> Void
+    var id: String { label }
+}
+
+/// A removable effect chip: tap the name to open its settings, tap X to turn it off.
+struct ActiveChip: View {
+    let label: String
+    let open: () -> Void
+    let close: () -> Void
+    var body: some View {
+        HStack(spacing: 7) {
+            Button(action: open) {
+                Text(label).font(.system(size: 9, weight: .bold, design: .monospaced)).foregroundStyle(Theme.neon)
+            }.buttonStyle(.plain).help("Open \(label.lowercased()) settings")
+            Button(action: close) {
+                Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.neon)
+                    .frame(width: 14, height: 14).contentShape(Rectangle())
+            }.buttonStyle(.plain).help("Turn off \(label.lowercased())")
+        }
+        .padding(.leading, 9).padding(.trailing, 5).padding(.vertical, 4)
+        .background(Theme.canvas.opacity(0.8))
+        .overlay(AngularShape(cut: 4).stroke(Theme.neon.opacity(0.6)))
     }
 }
