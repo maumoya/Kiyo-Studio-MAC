@@ -14,7 +14,9 @@ Only the latest version on `main` is supported.
 ## What this tool does and does not do
 
 - It sends standard USB Video Class control requests to a camera. It never reads or writes firmware.
-- It installs no kernel extension and no driver, and needs no admin rights to run.
+- kiyoctl installs no kernel extension and no driver, and needs no admin rights to run. Kiyo Studio installs
+  one camera driver, the Kiyo Pro camera (a CoreMediaIO system extension, never a kernel extension), only
+  after you accept the terms and allow it in System Settings; **UNINSTALL ALL** removes it.
 - It makes no network connection. `kiyo-sharp` reads camera frames in memory only; nothing is saved or sent.
 - `kiyoctl guard` never opens a camera. It listens to CoreMediaIO's "running somewhere" flag for every
   camera and reads one public system-log line (the menu-bar camera light's app list, via `/usr/bin/log`).

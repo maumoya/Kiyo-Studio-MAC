@@ -1,11 +1,11 @@
 <p align="center">
-  <img src="assets/header.png" alt="Razer Kiyo on Mac, finally in focus: focus, exposure, white balance and zoom from one C file, with no driver install and no admin rights. By Mauricio Alonso Moya Tapia" width="100%">
+  <img src="assets/header.png" alt="Razer Kiyo on Mac, finally in focus: focus, exposure, white balance and zoom on a Mac, plus a real Mac camera driver (Kiyo Studio's Kiyo Pro camera, a macOS system extension, no kernel extension). By Mauricio Alonso Moya Tapia" width="100%">
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/macOS-10.13%2B-7c5cfc?logo=apple&logoColor=white" alt="macOS 10.13 and later">
   <a href="#results-measured-2026-11-29"><img src="https://img.shields.io/badge/live%20checks%20on%20a%20Kiyo-10%20%2F%2010-2da44e" alt="10 of 10 live checks pass on a Razer Kiyo"></a>
-  <a href="#results-measured-2026-11-29"><img src="https://img.shields.io/badge/drivers%20installed-0-2da44e" alt="0 drivers or kernel extensions installed"></a>
+  <a href="#kiyo-studio-mac-app-and-kiyo-pro-camera"><img src="https://img.shields.io/badge/Mac%20camera%20driver-Kiyo%20Pro%20%C2%B7%20no%20kext-2da44e" alt="A real Mac camera driver: the Kiyo Pro camera, a system extension, no kernel extension"></a>
   <a href="https://github.com/maumoya/Razer-Kiyo-Driver-Mac-iOS/actions/workflows/ci.yml"><img src="https://github.com/maumoya/Razer-Kiyo-Driver-Mac-iOS/actions/workflows/ci.yml/badge.svg" alt="CI build"></a>
   <img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license">
   <a href="https://opensource.org/license/mit"><img src="https://img.shields.io/badge/Open%20Source-OSI%20approved%20license-3DA639?logo=opensourceinitiative&logoColor=white" alt="Open Source: OSI-approved MIT license"></a>
@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <a href="#results-measured-2026-11-29"><img src="assets/result-card.svg" alt="10 of 10 live checks pass on a Razer Kiyo; the focus move landed on target 3 of 3 times in 7.8 seconds; 15 camera controls; 0 drivers or kernel extensions installed (measured 2026-11-29)" width="760"></a>
+  <a href="#results-measured-2026-11-29"><img src="assets/result-card.svg" alt="10 of 10 live checks pass on a Razer Kiyo; the focus move landed on target 3 of 3 times in 7.8 seconds; 15 camera controls; 1 real Mac camera driver, the Kiyo Pro camera, with no kernel extension (measured 2026-11-29)" width="760"></a>
 </p>
 
 # kiyoctl: Razer Kiyo driver and camera settings for Mac
@@ -28,11 +28,14 @@ The missing **Razer Kiyo Mac driver** software: camera controls for the **Razer 
 Razer ships no Mac software for this camera (Razer Synapse does not support it on macOS), so on a Mac it
 is stuck on auto everything. This fixes that, and it fixes the Kiyo's blurry, crooked focus.
 
-- One small C file, no dependencies, no kernel extension, no driver install, no admin rights.
+- **A real Mac camera driver.** Kiyo Studio installs the **Kiyo Pro** camera: a macOS camera driver (a
+  CoreMediaIO system extension that macOS asks you to allow; no kernel extension) that Zoom, Teams, Meet,
+  FaceTime and OBS can pick.
+- **kiyoctl**: one small C file, no dependencies, no admin rights, for the camera's own settings.
 - Works **while another app is using the camera** (Zoom, OBS, Chrome, FaceTime).
 - Works with most other USB (UVC) webcams too.
 - Includes a focus move that copes with the Kiyo's focus motor (see [The Kiyo focus motor](#the-kiyo-focus-motor)).
-- Optional **Kiyo Studio** Mac app: a "Kiyo Pro" virtual camera with on-device effects, and a watcher that puts your settings back when the camera is replugged.
+- **Kiyo Studio** Mac app: the Kiyo Pro camera driver with on-device effects, and a watcher that puts your settings back when the camera is replugged. See [what it looks like](#what-kiyo-studio-looks-like).
 
 Not affiliated with or endorsed by Razer Inc. It never touches the camera's firmware.
 
@@ -41,7 +44,9 @@ Not affiliated with or endorsed by Razer Inc. It never touches the camera's firm
 **Does the Razer Kiyo need a driver on Mac?**
 No driver is needed to *see* the picture: the Kiyo is a standard USB (UVC) webcam and macOS shows it in
 FaceTime, Photo Booth, Zoom, Teams, OBS and Chrome. What macOS lacks is any way to *change its settings*.
-kiyoctl is that missing piece, with no driver install and no kernel extension.
+kiyoctl is that missing piece and needs no install. For more, this project now ships a real Mac driver:
+Kiyo Studio's **Kiyo Pro** camera, a macOS camera extension (a system extension, not a kernel extension)
+that adds effects, a privacy kill switch and an app allow-list for every app that uses the camera.
 
 **Is there Razer Synapse for Mac for the Kiyo?**
 No. Razer Synapse does not offer Kiyo camera settings on macOS. kiyoctl and Kiyo Studio
@@ -223,8 +228,21 @@ tries to attach (a speed bump, not a lock).
 
 ## Kiyo Studio (Mac app and "Kiyo Pro" camera)
 
-Kiyo Studio installs a **Kiyo Pro** virtual camera (a macOS camera extension, no kernel extension) that any app
-(Zoom, Teams, Meet, FaceTime, OBS) can pick. Every effect runs on the Mac; camera frames never leave it.
+Kiyo Studio installs a real Mac camera driver: the **Kiyo Pro** camera, a CoreMediaIO camera extension (a
+system extension that macOS asks you to allow in System Settings; no kernel extension) that any app (Zoom,
+Teams, Meet, FaceTime, OBS) can pick. Every effect runs on the Mac; camera frames never leave it.
+
+### What Kiyo Studio looks like
+
+Real screenshots of Kiyo Studio 0.4.0 on a Mac. The controls are the app as it is; the picture area shows a
+drawn demo picture (marked DEMO PICTURE, not a camera frame and not a real person), because camera frames
+never leave the Mac and never go into this repository.
+
+| Camera: the Kiyo's own controls | Effects: picture, background, framing |
+|---|---|
+| <img src="assets/studio-camera.png" alt="Kiyo Studio CAMERA tab: auto focus, white balance, exposure and backlight switches; brightness, contrast, saturation, sharpness, gain, white balance, exposure, focus and zoom sliders; zoom presets and the straight-lens button" width="100%"> | <img src="assets/studio-effects.png" alt="Kiyo Studio EFFECTS tab: exposure, brightness, contrast, saturation, vibrance, warmth, tint and sharpen sliders; mirror; background none, blur, fixed, dynamic or custom; follow me and eye contact" width="100%"> |
+| **Looks: characters and try-on** | **App: version, updates, what the camera can do** |
+| <img src="assets/studio-looks.png" alt="Kiyo Studio LOOKS tab: characters (wizard, strongman, tech suit, fox, mechanic, bug hero), try-on skin tone, haircut and clothes, and a cosmetic skin view with a not-medical-advice note" width="100%"> | <img src="assets/studio-app.png" alt="Kiyo Studio APP tab: launch at login, check for updates, open backups, version 0.4.0 build 17 with the feature list and install progress, and the camera's quality and frame-rate table" width="100%"> |
 
 Build it with Xcode: `cd driver && python3 genproj.py && ./build.sh`, then open `KiyoDriver.app` and click **INSTALL**.
 The first launch and every install show the terms ([TERMS.md](TERMS.md)); nothing installs until you click
@@ -365,7 +383,7 @@ One Razer Kiyo (`1532:0e03`) and one ASUS USB2.0 Webcam (`1bcf:2885`) on macOS 2
 | Focus move lands on the target | 3 of 3, 7.8 s each | `kiyoctl focus 190` three times (0.1.1; 0.2.0 needs `--force` there, it is in the tilt zone), then `kiyoctl get focus-abs` |
 | Lens straight after `kiyoctl straight` | try 1 of 6, then even for 120 s: 228 of 228 frames, softest zone 32, sharpest 62 | `kiyoctl straight 197 --roi 0.20,0.17,0.79,0.78 --hold 120`, filming a screen of text |
 | Camera controls you can read and set | 15 on the Kiyo, 12 on the ASUS | `kiyoctl show --json` |
-| Drivers, kernel extensions or admin rights needed to run | 0 | it links only IOKit and CoreFoundation, which ship with macOS |
+| Drivers, kernel extensions or admin rights kiyoctl needs to run | 0 | it links only IOKit and CoreFoundation, which ship with macOS (the optional Kiyo Pro camera driver is Kiyo Studio's) |
 
 Not measured yet: an Intel Mac, macOS older than 27, and other Kiyo units. The sharpness gain from
 `kiyoctl autofocus` depends on the scene, so no number is claimed for it here.

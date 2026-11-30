@@ -2,6 +2,9 @@
 
 ## 0.4.0
 
+- Docs say it plainly: this is a real Mac camera driver now (Kiyo Studio's Kiyo Pro camera, a CoreMediaIO
+  system extension, no kernel extension). The header, badges, result card, FAQ and SECURITY no longer say
+  "no driver"; kiyoctl itself still needs no install. The README shows real Kiyo Studio screenshots.
 - Terms and clean uninstall: `TERMS.md` says what the software does and does not do (no selling, no data or
   prompt injection, no personal data transfer, no telemetry), the no-liability terms, and Razer's and
   NVIDIA's rights. Kiyo Studio shows them at first launch and before every install, and `make install` asks
