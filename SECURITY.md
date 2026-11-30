@@ -4,7 +4,7 @@
 
 If you find a problem, for example a way to make `kiyoctl` write outside `~/.kiyoctl` and `~/.kiyoctl-guard.log`, run something
 it should not, or send a request that could harm a camera, report it privately through GitHub's
-[private vulnerability reporting](https://github.com/maumoya/Razer-Kiyo-Driver-Mac-iOS/security/advisories/new).
+[private vulnerability reporting](https://github.com/maumoya/Kiyo-Studio-MAC/security/advisories/new).
 You will get an answer within 7 days.
 
 ## Supported versions

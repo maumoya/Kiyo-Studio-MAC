@@ -6,11 +6,11 @@
   <img src="https://img.shields.io/badge/macOS-10.13%2B-7c5cfc?logo=apple&logoColor=white" alt="macOS 10.13 and later">
   <a href="#results-measured-2026-11-29"><img src="https://img.shields.io/badge/live%20checks%20on%20a%20Kiyo-10%20%2F%2010-2da44e" alt="10 of 10 live checks pass on a Razer Kiyo"></a>
   <a href="#kiyo-studio-mac-app-and-kiyo-pro-camera"><img src="https://img.shields.io/badge/Mac%20camera%20driver-Kiyo%20Pro%20%C2%B7%20no%20kext-2da44e" alt="A real Mac camera driver: the Kiyo Pro camera, a system extension, no kernel extension"></a>
-  <a href="https://github.com/maumoya/Razer-Kiyo-Driver-Mac-iOS/actions/workflows/ci.yml"><img src="https://github.com/maumoya/Razer-Kiyo-Driver-Mac-iOS/actions/workflows/ci.yml/badge.svg" alt="CI build"></a>
+  <a href="https://github.com/maumoya/Kiyo-Studio-MAC/actions/workflows/ci.yml"><img src="https://github.com/maumoya/Kiyo-Studio-MAC/actions/workflows/ci.yml/badge.svg" alt="CI build"></a>
   <img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license">
   <a href="https://opensource.org/license/mit"><img src="https://img.shields.io/badge/Open%20Source-OSI%20approved%20license-3DA639?logo=opensourceinitiative&logoColor=white" alt="Open Source: OSI-approved MIT license"></a>
   <img src="https://img.shields.io/badge/privacy-no%20tracking%20%C2%B7%20no%20data%20collected-7c5cfc" alt="Privacy: no tracking, no data collected">
-  <a href="https://scorecard.dev/viewer/?uri=github.com/maumoya/Razer-Kiyo-Driver-Mac-iOS"><img src="https://api.scorecard.dev/projects/github.com/maumoya/Razer-Kiyo-Driver-Mac-iOS/badge" alt="OpenSSF Scorecard"></a>
+  <a href="https://scorecard.dev/viewer/?uri=github.com/maumoya/Kiyo-Studio-MAC"><img src="https://api.scorecard.dev/projects/github.com/maumoya/Kiyo-Studio-MAC/badge" alt="OpenSSF Scorecard"></a>
 </p>
 
 <p align="center">

@@ -12,7 +12,7 @@
   <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
     <rect x="80" y="92" width="72" height="72" rx="18" fill="url(#badge)"/>
     <text x="116" y="141" font-size="38" font-weight="800" fill="#FFFFFF" text-anchor="middle">K</text>
-    <text x="172" y="143" font-size="40" font-weight="700" fill="#FFFFFF"><tspan fill="#C9B8FF" font-weight="500">maumoya/</tspan>Razer-Kiyo-Driver-Mac-iOS</text>
+    <text x="172" y="143" font-size="40" font-weight="700" fill="#FFFFFF"><tspan fill="#C9B8FF" font-weight="500">maumoya/</tspan>Kiyo-Studio-MAC</text>
     <text x="80" y="262" font-size="66" font-weight="800" fill="#FFFFFF">Razer Kiyo on Mac.</text>
     <text x="80" y="340" font-size="66" font-weight="800" fill="#C9B8FF">Finally in focus.</text>
     <text x="80" y="404" font-size="26" fill="#D8D2F5">Focus, exposure, white balance and zoom.</text>

@@ -287,7 +287,7 @@ final class StudioModel: ObservableObject {
     func checkUpdate() {
         message = "Checking for updates…"
         let mine = appVersion
-        let url = URL(string: "https://api.github.com/repos/maumoya/Razer-Kiyo-Driver-Mac-iOS/releases/latest")!
+        let url = URL(string: "https://api.github.com/repos/maumoya/Kiyo-Studio-MAC/releases/latest")!
         URLSession.shared.dataTask(with: url) { d, _, _ in
             let j = d.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
             let tag = j?["tag_name"] as? String
