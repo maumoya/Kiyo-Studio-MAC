@@ -91,7 +91,7 @@ final class Controller: NSObject, NSApplicationDelegate, OSSystemExtensionReques
     func verifyLive(tries: Int = 20) {
         let found = AVCaptureDevice.DiscoverySession(deviceTypes: [.external], mediaType: .video, position: .unspecified)
             .devices.contains { $0.localizedName == "Kiyo Pro" }
-        if found { model?.needsRestart = false; return }
+        if found { model?.needsRestart = false; if model?.installStage ?? 0 > 0 { model?.installStage = 4 }; return }
         if tries <= 0 {
             model?.needsRestart = true
             say("The Kiyo Pro camera is updated but macOS starts it only after a restart. Click RESTART MAC when you are ready.")
@@ -102,6 +102,7 @@ final class Controller: NSObject, NSApplicationDelegate, OSSystemExtensionReques
 
     @objc func install() {
         say("Asking macOS to install Kiyo Pro…")
+        model?.installStage = 1
         // Let go of the camera first: macOS can only swap a camera extension right away when no app holds it.
         if let m = model { if m.coach.on { m.stopCoach() }; m.preview.stop() }
         let r = OSSystemExtensionRequest.activationRequest(forExtensionWithIdentifier: extensionID, queue: .main)
@@ -120,6 +121,7 @@ final class Controller: NSObject, NSApplicationDelegate, OSSystemExtensionReques
                  withExtension ext: OSSystemExtensionProperties) -> OSSystemExtensionRequest.ReplacementAction { .replace }
 
     func requestNeedsUserApproval(_ request: OSSystemExtensionRequest) {
+        model?.installStage = 2
         say("Waiting for you: System Settings > General > Login Items & Extensions > Camera Extensions, turn on Kiyo Pro.")
     }
 
@@ -127,9 +129,11 @@ final class Controller: NSObject, NSApplicationDelegate, OSSystemExtensionReques
         if request === propsRequest { return }
         if result == .completed {
             say("Kiyo Pro camera installed.")
+            model?.installStage = 3
             verifyLive()
         } else {
             say("The new Kiyo Pro camera is ready. Restart the Mac to finish (the old one keeps working until then).")
+            model?.installStage = 3
             model?.needsRestart = true
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.model?.preview.start() }

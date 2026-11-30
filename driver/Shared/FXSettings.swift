@@ -13,6 +13,7 @@ struct FXSettings: Codable, Equatable {
     var tint = 0.0          // -1...1 (green ... magenta)
     var sharpen = 0.55      // 0...2
     var mirror = false
+    var source = ""         // camera to film with, USB "vvvv:pppp" in hex; "" = the Razer Kiyo
     // Background: none, blur, fixed, dynamic, custom (your own picture or looping video)
     var bg = "none"
     var blur = 16.0         // 4...40

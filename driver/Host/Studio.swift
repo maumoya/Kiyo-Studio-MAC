@@ -27,11 +27,30 @@ final class StudioModel: ObservableObject {
     @Published var launchAtLogin = SMAppService.mainApp.status == .enabled
     @Published var tab = "CAMERA"
     @Published var needsRestart = false
+    /// Install progress: 0 idle, 1 asked macOS, 2 waiting for your OK, 3 installed, 4 running.
+    @Published var installStage = 0
+    @Published var latest = ""          // newest version on GitHub, e.g. "0.3.0"
+    @Published var latestNotes: [String] = []
+    let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+    let appBuild = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
+    /// What this version brings (from CHANGELOG.md).
+    static let whatsNew = [
+        "Kiyo Pro virtual camera with on-device effects",
+        "Film with any listed camera (APP > Cameras)",
+        "Backgrounds: blur, scenes, your own file or link",
+        "Background gallery: Zoom and Microsoft pictures in one click",
+        "Mirror, eye contact, follow me, Screen Coach switches",
+        "Redrawn dog, cat, bunny skins; shades, crown, gestures",
+        "Fewer false tears",
+        "Effect chips: click to open, X to turn off",
+        "Version, update and install progress here",
+    ]
     let preview = CamPreview()
     let coach = ScreenCoach()
     private var coachSaved: FXSettings?
     @Published var mediaLink = ""
     @Published var mediaBusy = false
+    let gallery = Gallery()
     var onInstall: () -> Void = {}
     var onRemove: () -> Void = {}
 
@@ -61,7 +80,7 @@ final class StudioModel: ObservableObject {
             DispatchQueue.main.async {
                 if let s = status, let d = s.data(using: .utf8),
                    let j = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] {
-                    self.live = j; self.extReady = true
+                    self.live = j; self.extReady = true; if self.installStage != 0 && !self.needsRestart { self.installStage = 4 }
                     self.extStatus = "Kiyo Pro camera: on"
                 } else {
                     self.live = [:]; self.extReady = false
@@ -214,7 +233,16 @@ final class StudioModel: ObservableObject {
         guard let url = URL(string: mediaLink.trimmingCharacters(in: .whitespaces)), url.scheme == "https" else {
             message = "Paste an https link to a picture or video."; return
         }
-        mediaBusy = true; message = "Downloading…"
+        downloadMedia(from: url)
+    }
+
+    /// A gallery picture: download the full file, use it, and say where it came from.
+    func useGallery(_ item: GalleryItem, credit: String) {
+        downloadMedia(from: item.full, label: item.name, credit: credit)
+    }
+
+    func downloadMedia(from url: URL, label: String? = nil, credit: String = "") {
+        mediaBusy = true; message = "Downloading\(label.map { " \($0)" } ?? "")…"
         URLSession.shared.downloadTask(with: url) { tmp, resp, err in
             DispatchQueue.main.async {
                 self.mediaBusy = false
@@ -231,6 +259,9 @@ final class StudioModel: ObservableObject {
                 try? FileManager.default.moveItem(at: tmp, to: named)
                 self.useMedia(named)
                 try? FileManager.default.removeItem(at: named)
+                if let label, self.fx.bg == "custom" {
+                    self.message = "Background set: \(label)" + (credit.isEmpty ? "" : ". \(credit)")
+                }
             }
         }.resume()
     }
@@ -254,13 +285,18 @@ final class StudioModel: ObservableObject {
 
     func checkUpdate() {
         message = "Checking for updates…"
-        let mine = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
+        let mine = appVersion
         let url = URL(string: "https://api.github.com/repos/maumoya/Razer-Kiyo-Driver-Mac-iOS/releases/latest")!
         URLSession.shared.dataTask(with: url) { d, _, _ in
-            let tag = d.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["tag_name"] as? String
+            let j = d.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            let tag = j?["tag_name"] as? String
+            let body = (j?["body"] as? String ?? "").split(separator: "\n")
+                .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "-* \r")) }.filter { !$0.isEmpty && !$0.hasPrefix("#") }
             DispatchQueue.main.async {
                 guard let tag else { self.message = "Could not reach GitHub"; return }
                 let latest = tag.trimmingCharacters(in: CharacterSet(charactersIn: "v"))
+                self.latest = latest
+                self.latestNotes = Array(body.prefix(6))
                 self.message = latest.compare(mine, options: .numeric) == .orderedDescending
                     ? "Update available: \(tag) (you have \(mine))" : "Up to date (\(mine))"
             }
@@ -503,12 +539,12 @@ struct StudioView: View {
                             .textFieldStyle(.roundedBorder).font(.system(size: 11))
                         Button(m.mediaBusy ? "…" : "USE LINK") { m.downloadMedia() }.buttonStyle(OutlineButtonStyle()).disabled(m.mediaBusy)
                     }
-                    Text("Free galleries: open one, copy a picture's link or download it, then use it here.")
+                    Text("Free galleries: click a picture to use it.")
                         .font(.system(size: 10)).foregroundStyle(Theme.secondary)
-                    ForEach(MediaFolder.galleries, id: \.0) { g in
-                        Button(g.0.uppercased()) { if let u = URL(string: g.1) { NSWorkspace.shared.open(u) } }
-                            .buttonStyle(OutlineButtonStyle(color: Theme.secondary))
-                    }
+                    GalleryView(g: m.gallery, busy: m.mediaBusy) { item, credit in m.useGallery(item, credit: credit) }
+                    Button("MORE FREE PHOTOS ON UNSPLASH") {
+                        if let u = URL(string: "https://unsplash.com/s/photos/virtual-background") { NSWorkspace.shared.open(u) }
+                    }.buttonStyle(OutlineButtonStyle(color: Theme.secondary))
                 }
             }
         }
@@ -570,21 +606,29 @@ struct StudioView: View {
                 }
             }
         }
+        SectionHeader(title: "Version")
+        Card { VersionPanel(m: m) }
         SectionHeader(title: "Cameras", trailing: "\(m.cameras.count) found")
         ForEach(m.cameras, id: \.id) { c in
-            Card(active: c.supported) {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text(c.name).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.text)
-                        Spacer()
+            let using = m.fx.source == c.id || (m.fx.source.isEmpty && c.supported)
+            Button { m.fx.source = c.supported ? "" : c.id } label: {
+                Card(active: using) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(c.name).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.text)
+                            Spacer()
+                            Text(using ? "IN USE" : "USE THIS")
+                                .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                .foregroundStyle(using ? Theme.neon : Theme.secondary)
+                        }
                         Text(c.id).font(.system(size: 9, design: .monospaced)).foregroundStyle(Theme.secondary)
+                        Text(c.note).font(.system(size: 10)).foregroundStyle(c.supported ? Theme.neon : Theme.secondary)
                     }
-                    Text(c.note).font(.system(size: 10)).foregroundStyle(c.supported ? Theme.neon : Theme.secondary)
-                }
-            }
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain).help("Film with \(c.name) in the Kiyo Pro camera")
         }
         Card {
-            Text("Kiyo Pro is a virtual camera with the effects built in. Pick “Kiyo Pro” in Zoom, Teams, FaceTime, OBS or a browser. The real Razer Kiyo keeps working for any app at the same time.")
+            Text("Kiyo Pro is a virtual camera with the effects built in. Click a camera above to film with it. Pick “Kiyo Pro” in Zoom, Teams, FaceTime, OBS or a browser. The real cameras keep working for any app at the same time.")
                 .font(.system(size: 10)).foregroundStyle(Theme.secondary)
         }
     }
@@ -705,5 +749,57 @@ struct ActiveChip: View {
         .padding(.leading, 9).padding(.trailing, 5).padding(.vertical, 4)
         .background(Theme.canvas.opacity(0.8))
         .overlay(AngularShape(cut: 4).stroke(Theme.neon.opacity(0.6)))
+    }
+}
+
+/// Which version runs, which is newest, what changes, and how far an install has got.
+struct VersionPanel: View {
+    @ObservedObject var m: StudioModel
+    var cameraBuild: String? { m.live["build"] as? String }
+    var newer: Bool { !m.latest.isEmpty && m.latest.compare(m.appVersion, options: .numeric) == .orderedDescending }
+
+    func row(_ k: String, _ v: String, _ good: Bool = true) -> some View {
+        HStack {
+            Text(k).font(.system(size: 10)).foregroundStyle(Theme.secondary)
+            Spacer()
+            Text(v).font(.system(size: 10, weight: .bold, design: .monospaced)).foregroundStyle(good ? Theme.neon : Theme.text)
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            row("This app", "\(m.appVersion) (build \(m.appBuild))")
+            row("Kiyo Pro camera running",
+                cameraBuild.map { "build \($0)" } ?? (m.needsRestart ? "restart needed" : m.extReady ? "running" : "not running"),
+                cameraBuild == m.appBuild)
+            if cameraBuild != nil && cameraBuild != m.appBuild {
+                Text("The camera still runs an older build. Click INSTALL, then restart if asked.")
+                    .font(.system(size: 10)).foregroundStyle(Theme.text)
+            }
+            row("Newest on GitHub", m.latest.isEmpty ? "click CHECK FOR UPDATES" : "\(m.latest)\(newer ? " (new)" : "")", !newer)
+            if newer && !m.latestNotes.isEmpty {
+                Text("COMING IN \(m.latest)").font(.system(size: 9, weight: .bold, design: .monospaced)).foregroundStyle(Theme.neon)
+                ForEach(m.latestNotes, id: \.self) { Text("• " + $0).font(.system(size: 10)).foregroundStyle(Theme.text) }
+            }
+            Text("IN THIS VERSION").font(.system(size: 9, weight: .bold, design: .monospaced)).foregroundStyle(Theme.secondary)
+                .padding(.top, 3)
+            ForEach(StudioModel.whatsNew, id: \.self) { Text("• " + $0).font(.system(size: 10)).foregroundStyle(Theme.text) }
+            if m.installStage > 0 || m.needsRestart {
+                Text("INSTALL PROGRESS").font(.system(size: 9, weight: .bold, design: .monospaced)).foregroundStyle(Theme.secondary)
+                    .padding(.top, 3)
+                let steps = ["Asked macOS", "Your OK", "Installed", m.needsRestart ? "Restart Mac" : "Running"]
+                HStack(spacing: 4) {
+                    ForEach(steps.indices, id: \.self) { i in
+                        let done = m.installStage > i + 1 || (i == 3 && m.installStage == 4)
+                        let now = !done && (m.installStage == i + 1 || (i == 3 && m.needsRestart))
+                        Text((done ? "✓ " : now ? "● " : "○ ") + steps[i])
+                            .font(.system(size: 9, weight: .bold, design: .monospaced))
+                            .foregroundStyle(done ? Theme.neon : now ? Theme.text : Theme.secondary)
+                            .padding(.horizontal, 6).padding(.vertical, 4)
+                            .overlay(AngularShape(cut: 3).stroke(done ? Theme.neon.opacity(0.6) : Theme.border))
+                    }
+                }
+            }
+        }
     }
 }

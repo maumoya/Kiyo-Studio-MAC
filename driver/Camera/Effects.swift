@@ -98,9 +98,14 @@ final class FXEngine {
 
     func update(json: String) {
         let s = FXSettings.decode(json)
-        lock.lock(); settings = s; lock.unlock()
+        lock.lock(); let old = settings.source; settings = s; lock.unlock()
         UserDefaults.standard.set(s.json, forKey: "fx")
+        if s.source != old { onSource?(s.source) }
     }
+
+    /// Called when Kiyo Studio picks another camera to film with.
+    var onSource: ((String) -> Void)?
+    var source: String { lock.lock(); defer { lock.unlock() }; return settings.source }
 
     var settingsJSON: String { lock.lock(); defer { lock.unlock() }; return settings.json }
 
@@ -108,7 +113,8 @@ final class FXEngine {
         lock.lock(); defer { lock.unlock() }
         let d: [String: Any] = ["fps": (fps * 10).rounded() / 10, "faces": faces.count,
                                 "gesture": lastGesture, "crying": !crying.isEmpty,
-                                "segmentation": mask != nil, "framing": crop != nil, "version": 1]
+                                "segmentation": mask != nil, "framing": crop != nil, "version": 1,
+                                "build": Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"]
         return (try? JSONSerialization.data(withJSONObject: d)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
     }
 
@@ -571,42 +577,53 @@ final class FXEngine {
         }
     }
 
-    // MARK: eye contact (beta)
+    // MARK: eye contact
 
-    /// Moves each iris up a little inside the eye, so you seem to look at the lens, not at the screen below it.
-    /// Gaze correction: moves only the iris, inside the eye opening, up toward the lens. Eyelids and skin stay put.
+    /// Gaze warp: pixels near the iris slide up toward the lens; the pull fades to zero at the eyelids,
+    /// so lids, lashes and skin stay put and the white of the eye stretches to fill in below the iris.
+    /// (The classic warp-field method behind gaze-correction tools, done on this Mac with no model.)
+    private static let gazeKernel = CIWarpKernel(source: """
+    kernel vec2 gaze(vec2 m, vec2 ax, vec2 ay, vec2 t, vec2 d, float r) {
+        vec2 p = destCoord();
+        vec2 q = p - m;
+        float u = dot(q, ax), v = dot(q, ay);
+        float e = clamp((1.0 - (u * u + v * v)) * 2.2, 0.0, 1.0);
+        e = e * e * (3.0 - 2.0 * e);
+        vec2 k = p - t;
+        float g = exp(-dot(k, k) / (r * r));
+        return p - d * e * g;
+    }
+    """)
+
     private func eyeContact(_ img: CIImage, _ fs: [FaceInfo], strength: CGFloat) -> CIImage {
+        guard let kernel = Self.gazeKernel, strength > 0 else { return img }
         var o = img
-        for f in fs.prefix(2) {
+        for f in fs.prefix(2) where abs(f.yaw) < 0.6 {
             for (eye, pupil) in [(f.leftEye, f.leftPupil), (f.rightEye, f.rightPupil)] {
                 guard eye.count >= 6 else { continue }
                 let local = eye.map { f.local($0) }
                 let lx = local.map(\.x), ly = local.map(\.y)
-                let w = (lx.max()! - lx.min()!) * f.unit, h = (ly.max()! - ly.min()!) * f.unit
-                guard w > 8, h > w * 0.12 else { continue }            // eye shut or too small: leave it
-                let c = centroid(eye)
-                let p = pupil.map { f.local($0) } ?? f.local(c)
-                let mid = CGPoint(x: (lx.max()! + lx.min()!) / 2, y: (ly.max()! + ly.min()!) / 2)
-                // Looking down at the screen puts the iris low: lift it to the middle and a bit above, never past the lid.
-                let lift = min(h * 0.45, max(0, (mid.y - p.y) * f.unit + h * 0.22)) * strength
-                let centre = (mid.x - p.x) * f.unit * 0.5 * strength
-                let dx = centre * cos(f.angle) - lift * sin(f.angle), dy = centre * sin(f.angle) + lift * cos(f.angle)
-                // Mask = the eye opening, feathered a little.
-                let pad: CGFloat = 6
-                let xs = eye.map(\.x), ys = eye.map(\.y)
-                let box = CGRect(x: xs.min()! - pad, y: ys.min()! - pad, width: xs.max()! - xs.min()! + pad * 2,
-                                 height: ys.max()! - ys.min()! + pad * 2).integral
-                let mask = draw(Int(box.width), Int(box.height)) { g in
-                    g.setFillColor(CGColor(gray: 1, alpha: 1))
-                    g.move(to: CGPoint(x: eye[0].x - box.minX, y: eye[0].y - box.minY))
-                    for q in eye.dropFirst() { g.addLine(to: CGPoint(x: q.x - box.minX, y: q.y - box.minY)) }
-                    g.closePath(); g.fillPath()
-                }.transformed(by: CGAffineTransform(translationX: box.minX, y: box.minY))
-                    .clampedToExtent().applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: max(1, h * 0.12)])
-                    .cropped(to: box)
-                let moved = img.transformed(by: CGAffineTransform(translationX: dx, y: dy)).cropped(to: box)
-                o = moved.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: o, kCIInputMaskImageKey: mask])
-                    .cropped(to: img.extent)
+                let a = (lx.max()! - lx.min()!) * f.unit / 2, b = (ly.max()! - ly.min()!) * f.unit / 2
+                guard a > 5, b > a * 0.12 else { continue }                 // eye shut or too small: leave it
+                let midL = CGPoint(x: (lx.max()! + lx.min()!) / 2, y: (ly.max()! + ly.min()!) / 2)
+                let m = f.at(midL.x, midL.y)
+                let iris = pupil ?? m
+                let ip = f.local(iris)
+                // Looking at the screen puts the iris low: lift it to just above the middle, never past the lid.
+                let lift = min(b * 0.85, max(b * 0.45, (midL.y - ip.y) * f.unit + b * 0.5)) * strength
+                let centre = (midL.x - ip.x) * f.unit * 0.4 * strength
+                let c = cos(f.angle), sn = sin(f.angle)
+                let d = CGPoint(x: centre * c - lift * sn, y: centre * sn + lift * c)
+                let t = CGPoint(x: iris.x + d.x, y: iris.y + d.y)          // where the iris ends up
+                let ex = CIVector(x: c / a, y: sn / a), ey = CIVector(x: -sn / (b * 1.3), y: c / (b * 1.3))
+                let r = max(a * 0.75, 4)
+                let pad = max(a, b) * 0.6
+                let box = CGRect(x: m.x - a - pad, y: m.y - a - pad, width: (a + pad) * 2, height: (a + pad) * 2).integral
+                guard let w = kernel.apply(extent: box, roiCallback: { _, rr in rr.insetBy(dx: -abs(d.x) - 2, dy: -abs(d.y) - 2) },
+                                           image: img.clampedToExtent(),
+                                           arguments: [CIVector(cgPoint: m), ex, ey, CIVector(cgPoint: t),
+                                                       CIVector(x: d.x, y: d.y), r]) else { continue }
+                o = w.cropped(to: box).composited(over: o).cropped(to: img.extent)
             }
         }
         return o

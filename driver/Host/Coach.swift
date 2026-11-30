@@ -319,9 +319,4 @@ enum MediaFolder {
         let e = url.pathExtension.lowercased()
         return kinds.contains(e) && (mime.isEmpty || mime == "application/octet-stream") ? e : nil
     }
-    static let galleries: [(String, String)] = [
-        ("Zoom backgrounds", "https://www.zoom.com/en/products/virtual-meetings/features/virtual-background-library/"),
-        ("Microsoft Teams backgrounds", "https://adoption.microsoft.com/en-us/microsoft-teams/custom-backgrounds-gallery/"),
-        ("Unsplash (free photos)", "https://unsplash.com/s/photos/virtual-background"),
-    ]
 }

@@ -18,10 +18,31 @@ final class Grabber: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     private var observing = false
     private var frames = 0
 
+    /// Camera picked in Kiyo Studio, USB "vvvv:pppp" in hex; "" = the Razer Kiyo.
+    private var source = ""
+
+    /// Films with another camera: restarts the session if it is running.
+    func use(_ s: String) {
+        queue.async {
+            guard s != self.source else { return }
+            self.source = s
+            klog.notice("source -> \(s.isEmpty ? "kiyo" : s, privacy: .public)")
+            if self.session.isRunning { self.session.stopRunning(); self.restart() }
+        }
+    }
+
+    private func restart() { start() }
+
     private func kiyo() -> AVCaptureDevice? {
-        let found = AVCaptureDevice.DiscoverySession(deviceTypes: [.external], mediaType: .video,
+        let found = AVCaptureDevice.DiscoverySession(deviceTypes: [.external, .builtInWideAngleCamera], mediaType: .video,
                                                      position: .unspecified).devices
-        return found.first { $0.modelID.contains("VendorID_5426") }
+            .filter { !$0.localizedName.contains("Kiyo Pro") }   // never film our own virtual camera
+        let parts = source.split(separator: ":").compactMap { Int($0, radix: 16) }
+        if parts.count == 2,
+           let d = found.first(where: { $0.modelID.contains("VendorID_\(parts[0]) ") && $0.modelID.hasSuffix("ProductID_\(parts[1])") }) {
+            return d
+        }
+        return found.first { $0.modelID.contains("VendorID_5426") } ?? found.first
     }
 
     func start() {
@@ -104,6 +125,8 @@ final class DeviceSource: NSObject, CMIOExtensionDeviceSource {
         do { try device.addStream(streamSource.stream) } catch { fatalError("addStream: \(error)") }
         streamSource.fx = fx
         grabber.onFrame = { [weak self] pb in self?.publish(pb) }
+        grabber.use(fx.source)
+        fx.onSource = { [weak self] s in self?.grabber.use(s) }
     }
 
     var availableProperties: Set<CMIOExtensionProperty> { [.deviceTransportType, .deviceModel] }
