@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0
+
+- `kiyoctl guard`: watches every camera on the Mac (real and virtual) through CoreMediaIO and logs each
+  camera-on, camera-off, camera plugged in or removed, and which app uses it (from the menu-bar camera
+  light's app list). `--notify` adds a macOS notification.
+- Tamper-evident guard log at `~/.kiyoctl-guard.log`: each line carries the SHA-256 of the one before.
+  `kiyoctl guard verify` names the first changed, added or removed line; `kiyoctl guard log [n]` prints it.
+- The 0.4 roadmap (Guard security, anti-cloning, market gaps) is in `docs/ROADMAP-0.4.md`.
+
 ## 0.3.1
 
 - Install status line shows the camera version and build.

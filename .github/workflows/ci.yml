@@ -33,4 +33,5 @@ jobs:
           grep -q "^## ${v}$" CHANGELOG.md
           ./kiyoctl --help | grep -q "kiyoctl list"
           sh -n test.sh
+          sh test-guard.sh
           plutil -lint driver/Host/Info.plist driver/Camera/Info.plist extras/com.kiyoctl.watch.plist
