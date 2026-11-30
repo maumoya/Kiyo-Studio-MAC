@@ -99,6 +99,7 @@ kiyoctl save                       # write the current settings to ~/.kiyoctl
 kiyoctl load                       # put them back
 kiyoctl watch                      # stay running; reload ~/.kiyoctl whenever the camera is plugged in
 kiyoctl guard --notify             # stay running; log and announce every camera use and the app behind it
+kiyoctl privacy on                 # kill switch: apps get a black "Camera off" picture, real camera closed
 kiyoctl -d 046d:085c show          # pick another camera by vendor:product
 ```
 
@@ -146,6 +147,18 @@ Honest limits:
 
 To start it at login, copy `extras/com.kiyoctl.watch.plist`, change the label and the arguments to
 `guard`, and load it the same way as the watcher above.
+
+### Kill switch
+
+`kiyoctl privacy on` (or **Camera off** in the Kiyo Studio menu, or **Control-Option-Command-K** anywhere)
+turns the Kiyo Pro camera off without quitting your call: apps keep a camera, but it shows a black
+"Camera off" picture, and the real camera is closed, so its light goes out. `kiyoctl privacy off` brings
+the picture back; `toggle` and `status` do what they say. The setting survives a restart. Each switch is
+a `privacy-on` / `privacy-off` line in the guard log, with what triggered it (`via=cli`, `menu`, `hotkey`).
+
+Honest limits: the switch covers apps that use the **Kiyo Pro** camera. An app that opens the plain
+"Razer Kiyo" directly bypasses it (0.4 adds a warning for that next). kiyoctl also sends the standard USB
+privacy-shutter command to every camera; the Kiyo ignores it, some other webcams obey it.
 
 ## Kiyo Studio (Mac app and "Kiyo Pro" camera)
 

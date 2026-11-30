@@ -1207,6 +1207,95 @@ static int cmd_guard(int notify) {
     return 0;
 }
 
+/* ---------- privacy: the kill switch ---------- */
+
+#define KIYO_PRO_UID "6B1E5C0A-4C5B-4C0E-9B0A-4B49594F0001"
+/* UVC camera terminal privacy shutter (CT_PRIVACY_CONTROL). Kept out of CONTROLS so save/load never touch it. */
+static const Control PRIVACY_CTL = {"privacy", UNIT_CAMERA, 0x11, 1, 0, "1 shutter closed"};
+
+static int cmio_ids(CMIOObjectID obj, CMIOObjectPropertySelector sel, CMIOObjectID *out, int max) {
+    CMIOObjectPropertyAddress a = {sel, kCMIOObjectPropertyScopeGlobal, kCMIOObjectPropertyElementMain};
+    UInt32 size = 0, used = 0;
+    if (CMIOObjectGetPropertyDataSize(obj, &a, 0, NULL, &size) != 0 || !size) return 0;
+    if (size > (UInt32)max * (UInt32)sizeof *out) size = (UInt32)max * (UInt32)sizeof *out;
+    if (CMIOObjectGetPropertyData(obj, &a, 0, NULL, size, &used, out) != 0) return 0;
+    return (int)(used / sizeof *out);
+}
+
+/* The Kiyo Pro virtual camera's stream, or 0 when it is not installed. */
+static CMIOObjectID kiyo_pro_stream(void) {
+    CMIOObjectID devs[64], st[4];
+    int n = cmio_ids(kCMIOObjectSystemObject, kCMIOHardwarePropertyDevices, devs, 64);
+    for (int i = 0; i < n; i++) {
+        char uid[128];
+        cmio_string(devs[i], kCMIODevicePropertyDeviceUID, uid, sizeof uid);
+        if (strcmp(uid, KIYO_PRO_UID)) continue;
+        return cmio_ids(devs[i], kCMIODevicePropertyStreams, st, 4) > 0 ? st[0] : 0;
+    }
+    return 0;
+}
+
+static const CMIOObjectPropertyAddress KPV = {0x6b707620 /* 'kpv ' */, kCMIOObjectPropertyScopeGlobal, kCMIOObjectPropertyElementMain};
+
+/* "on", "off", or "missing" (no Kiyo Pro camera, or one from before 0.4). */
+static const char *virtual_privacy(CMIOObjectID st) {
+    CMIOObjectPropertyAddress a = KPV;
+    CFStringRef s = NULL;
+    UInt32 used = 0;
+    if (!st || !CMIOObjectHasProperty(st, &a)) return "missing";
+    if (CMIOObjectGetPropertyData(st, &a, 0, NULL, sizeof s, &used, &s) != 0 || !s) return "missing";
+    int on = CFStringCompare(s, CFSTR("on"), 0) == kCFCompareEqualTo;
+    CFRelease(s);
+    return on ? "on" : "off";
+}
+
+/* Wait (up to 2 s) until the camera reports the new state: proof it took effect, not just that we asked. */
+static const char *set_virtual_privacy(int on) {
+    CMIOObjectID st = kiyo_pro_stream();
+    CMIOObjectPropertyAddress a = KPV;
+    if (!st || !CMIOObjectHasProperty(st, &a)) return "missing";
+    CFStringRef v = on ? CFSTR("on") : CFSTR("off");
+    if (CMIOObjectSetPropertyData(st, &a, 0, NULL, sizeof v, &v) != 0) return "refused";
+    for (int i = 0; i < 40; i++) {
+        if (!strcmp(virtual_privacy(st), on ? "on" : "off")) return on ? "on" : "off";
+        pause_ms(50);
+    }
+    return "no-answer";
+}
+
+static int cmd_privacy(int argc, char **argv) {
+    const char *arg = argc > 0 ? argv[0] : "status", *via = "cli";
+    for (int i = 1; i + 1 < argc; i++) if (!strcmp(argv[i], "--via")) via = argv[i + 1];
+    int on;
+    if (!strcmp(arg, "on")) on = 1;
+    else if (!strcmp(arg, "off")) on = 0;
+    else if (!strcmp(arg, "toggle")) on = strcmp(virtual_privacy(kiyo_pro_stream()), "on") != 0;
+    else if (!strcmp(arg, "status")) {
+        const char *v = virtual_privacy(kiyo_pro_stream());
+        printf("%s\n", !strcmp(v, "missing") ? "Kiyo Pro camera not found (install Kiyo Studio 0.4)" : v);
+        return !strcmp(v, "missing") ? 1 : 0;
+    } else { fprintf(stderr, "kiyoctl: privacy takes on, off, toggle or status\n"); return 2; }
+
+    const char *vr = set_virtual_privacy(on);
+    /* The real camera's own privacy shutter, where it has one (most webcams, the Kiyo included, do not). */
+    Camera cams[16];
+    int n = find_cameras(cams, 16), uvc = 0;
+    for (int i = 0; i < n; i++) {
+        long v = on;
+        if (uvc_request(&cams[i], &PRIVACY_CTL, SET_CUR, &v)) uvc++;
+    }
+    char detail[200];
+    snprintf(detail, sizeof detail, "kiyo-pro=%s; uvc-shutters=%d; via=%s", vr, uvc, via);
+    guard_append(on ? "privacy-on" : "privacy-off", detail);
+    if (strcmp(vr, on ? "on" : "off")) {
+        fprintf(stderr, "kiyoctl: the Kiyo Pro camera did not switch (%s)%s\n", vr,
+                !strcmp(vr, "missing") ? ": install Kiyo Studio 0.4" : "");
+        return 1;
+    }
+    printf("Kiyo Pro camera is %s\n", on ? "OFF: apps get a black \"Camera off\" picture; the real camera is closed" : "ON");
+    return 0;
+}
+
 static int cmd_guard_main(int argc, char **argv) {
     const char *sub = argc > 0 ? argv[0] : NULL;
     if (!sub || !strcmp(sub, "--notify")) return cmd_guard(sub != NULL);
@@ -1241,7 +1330,9 @@ static void usage(void) {
         "  kiyoctl guard [--notify]     stay running and log every camera that turns on or off, which\n"
         "                               app uses it, and cameras plugged in or out (~/.kiyoctl-guard.log)\n"
         "  kiyoctl guard verify         check that no line of the guard log was changed or removed\n"
-        "  kiyoctl guard log [n]        print the guard log (last n lines)\n\n"
+        "  kiyoctl guard log [n]        print the guard log (last n lines)\n"
+        "  kiyoctl privacy on|off       kill switch: the Kiyo Pro camera sends a black \"Camera off\"\n"
+        "                               picture and closes the real camera (also: toggle, status)\n\n"
         "  -d <n | vid:pid>             pick a camera (default: a Razer Kiyo, else the first)\n\n"
         "Works while another app is using the camera. Changes no firmware.\n", VERSION);
 }
@@ -1255,6 +1346,7 @@ int main(int argc, char **argv) {
     if (!strcmp(cmd, "version") || !strcmp(cmd, "--version")) { printf("%s\n", VERSION); return 0; }
 
     if (!strcmp(cmd, "guard")) return cmd_guard_main(argc - a, argv + a); /* every camera, through CoreMediaIO */
+    if (!strcmp(cmd, "privacy")) return cmd_privacy(argc - a, argv + a);
 
     Camera cams[16];
     int n = find_cameras(cams, 16);

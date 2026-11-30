@@ -2,15 +2,20 @@
 // `Kiyo Studio install` / `remove` on the command line do the install without the window.
 import AppKit
 import AVFoundation
+import Carbon.HIToolbox
+import CoreMediaIO
 import SwiftUI
 import SystemExtensions
 
 let extensionID = "io.github.kiyoctl.KiyoDriver.Camera"
 
-final class Controller: NSObject, NSApplicationDelegate, OSSystemExtensionRequestDelegate {
+final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate, OSSystemExtensionRequestDelegate {
+    static weak var shared: Controller?
     var window: NSWindow!
     var model: StudioModel!
     var statusItem: NSStatusItem!
+    var privacyItem: NSMenuItem!
+    var hotKey: EventHotKeyRef?
     var quitWhenDone = false
 
     func applicationDidFinishLaunching(_ n: Notification) {
@@ -40,7 +45,13 @@ final class Controller: NSObject, NSApplicationDelegate, OSSystemExtensionReques
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.button?.image = NSImage(systemSymbolName: "camera.aperture", accessibilityDescription: "Kiyo Studio")
         let menu = NSMenu()
+        menu.delegate = self
         menu.addItem(withTitle: "Open Kiyo Studio", action: #selector(showWindow), keyEquivalent: "o").target = self
+        menu.addItem(.separator())
+        privacyItem = NSMenuItem(title: "Camera off  (⌃⌥⌘K)", action: #selector(privacyClicked), keyEquivalent: "")
+        privacyItem.target = self
+        privacyItem.image = NSImage(systemSymbolName: "video.slash", accessibilityDescription: "Camera off")
+        menu.addItem(privacyItem)
         menu.addItem(.separator())
         for (title, sel) in [("Mirror", #selector(toggleMirror)), ("Screen coach", #selector(toggleCoach)),
                              ("Background blur", #selector(toggleBlur)), ("Follow me", #selector(toggleFrame)),
@@ -51,6 +62,56 @@ final class Controller: NSObject, NSApplicationDelegate, OSSystemExtensionReques
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Kiyo Studio", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         statusItem.menu = menu
+        Controller.shared = self
+        registerHotKey()
+        showPrivacy(FXLink.read("kpv ") == "on")
+    }
+
+    // Kill switch: the Kiyo Pro camera sends a black "Camera off" picture and closes the real camera.
+    // kiyoctl does the switch so it lands in the guard log; without kiyoctl, set the camera directly.
+    func menuNeedsUpdate(_ menu: NSMenu) { showPrivacy(FXLink.read("kpv ") == "on") }
+
+    @objc func privacyClicked() { togglePrivacy(via: "menu") }
+
+    func togglePrivacy(via: String) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let before = FXLink.read("kpv ")
+            // kiyoctl missing or too old (before 0.4): it did not switch, so set the camera directly.
+            if Kiyoctl.run(["privacy", "toggle", "--via", via]).code != 0, FXLink.read("kpv ") == before,
+               let st = FXLink.stream() {
+                var a = CMIOObjectPropertyAddress(mSelector: 0x6b707620 /* 'kpv ' */,
+                                                  mScope: CMIOObjectPropertyScope(kCMIOObjectPropertyScopeGlobal),
+                                                  mElement: CMIOObjectPropertyElement(kCMIOObjectPropertyElementMain))
+                var v: CFString = (before == "on" ? "off" : "on") as CFString
+                _ = CMIOObjectSetPropertyData(st, &a, 0, nil, UInt32(MemoryLayout<CFString>.size), &v)
+                Thread.sleep(forTimeInterval: 0.3)
+            }
+            let state = FXLink.read("kpv ")
+            DispatchQueue.main.async {
+                self.showPrivacy(state == "on")
+                self.say(state == nil ? "Camera off needs the Kiyo Pro camera from Kiyo Studio 0.4."
+                         : state == "on" ? "Camera OFF: apps see a black picture; the real camera is closed."
+                         : "Camera ON.")
+            }
+        }
+    }
+
+    func showPrivacy(_ on: Bool) {
+        privacyItem?.state = on ? .on : .off
+        statusItem?.button?.image = NSImage(systemSymbolName: on ? "video.slash.fill" : "camera.aperture",
+                                            accessibilityDescription: on ? "Kiyo Studio: camera off" : "Kiyo Studio")
+    }
+
+    /// Global hotkey Control-Option-Command-K. Carbon hot keys need no Accessibility permission and see no other keys.
+    func registerHotKey() {
+        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
+            DispatchQueue.main.async { Controller.shared?.togglePrivacy(via: "hotkey") }
+            return noErr
+        }, 1, &spec, nil, nil)
+        let id = EventHotKeyID(signature: OSType(0x4b59_4f4b) /* 'KYOK' */, id: 1)
+        RegisterEventHotKey(UInt32(kVK_ANSI_K), UInt32(controlKey | optionKey | cmdKey), id,
+                            GetApplicationEventTarget(), 0, &hotKey)
     }
 
     @objc func showWindow() { window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }

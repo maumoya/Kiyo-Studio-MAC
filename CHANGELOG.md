@@ -7,6 +7,10 @@
   light's app list). `--notify` adds a macOS notification.
 - Tamper-evident guard log at `~/.kiyoctl-guard.log`: each line carries the SHA-256 of the one before.
   `kiyoctl guard verify` names the first changed, added or removed line; `kiyoctl guard log [n]` prints it.
+- Kill switch: `kiyoctl privacy on|off|toggle|status`, the "Camera off" item in the Kiyo Studio menu and
+  the global hotkey Control-Option-Command-K. When on, the Kiyo Pro camera sends apps a black "Camera off"
+  picture and closes the real camera (its light goes off); the choice survives a restart. Every switch is
+  written to the guard log with what triggered it.
 - The 0.4 roadmap (Guard security, anti-cloning, market gaps) is in `docs/ROADMAP-0.4.md`.
 
 ## 0.3.1

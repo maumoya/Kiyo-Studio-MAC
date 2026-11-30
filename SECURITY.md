@@ -21,3 +21,7 @@ Only the latest version on `main` is supported.
   It writes only `~/.kiyoctl-guard.log` (mode 600), each line chained to the one before with SHA-256, so
   `kiyoctl guard verify` finds any edited, added or removed line. It cannot stop someone with write access
   from rebuilding the whole chain; keep the last hash that `verify` prints somewhere else for that.
+- The kill switch (`kiyoctl privacy`, the Studio menu item, the Control-Option-Command-K hotkey) is one
+  custom property on the Kiyo Pro camera. The camera extension stays sandboxed with no network access; the
+  hotkey is a Carbon hot key, so Kiyo Studio needs no Accessibility permission and sees no other keys.
+  It does not cover apps that open the real camera directly.

@@ -20,6 +20,15 @@ final class Grabber: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
 
     /// Camera picked in Kiyo Studio, USB "vvvv:pppp" in hex; "" = the Razer Kiyo.
     private var source = ""
+    /// Kill switch: while true the real camera is never opened, so its light stays off.
+    private var blocked = false
+
+    func block(_ on: Bool) {
+        queue.async {
+            self.blocked = on
+            if on, self.session.isRunning { self.session.stopRunning() }
+        }
+    }
 
     /// Films with another camera: restarts the session if it is running.
     func use(_ s: String) {
@@ -47,7 +56,7 @@ final class Grabber: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
 
     func start() {
         queue.async {
-            guard !self.session.isRunning else { return }
+            guard !self.session.isRunning, !self.blocked else { return }
             let auth = AVCaptureDevice.authorizationStatus(for: .video).rawValue
             let all = AVCaptureDevice.DiscoverySession(deviceTypes: [.external, .builtInWideAngleCamera],
                                                        mediaType: .video, position: .unspecified).devices
@@ -102,6 +111,21 @@ final class DeviceSource: NSObject, CMIOExtensionDeviceSource {
     private var lastStatus = Date.distantPast
     private var idleTimer: DispatchSourceTimer?
     private let timerQueue = DispatchQueue(label: "kiyo.idle")
+    /// Kill switch. Kept in this extension's own (sandboxed) defaults, so it survives a restart.
+    private(set) var privacy = UserDefaults.standard.bool(forKey: "privacy")
+    private lazy var offFrame: CIImage = {
+        let r = CGRect(x: 0, y: 0, width: Int(kWidth), height: Int(kHeight))
+        var img = CIImage(color: .black).cropped(to: r)
+        if let t = CIFilter(name: "CITextImageGenerator",
+                            parameters: ["inputText": "Camera off", "inputFontSize": 44, "inputScaleFactor": 1.0])?.outputImage {
+            let tinted = t.applyingFilter("CIColorMatrix", parameters: [
+                "inputRVector": CIVector(x: 0.45, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: 0.45, z: 0, w: 0),
+                "inputBVector": CIVector(x: 0, y: 0, z: 0.5, w: 0)])
+            img = tinted.transformed(by: CGAffineTransform(translationX: r.midX - t.extent.width / 2,
+                                                           y: r.midY - t.extent.height / 2)).composited(over: img)
+        }
+        return img.cropped(to: r)
+    }()
 
     init(localizedName: String) {
         super.init()
@@ -125,6 +149,7 @@ final class DeviceSource: NSObject, CMIOExtensionDeviceSource {
         do { try device.addStream(streamSource.stream) } catch { fatalError("addStream: \(error)") }
         streamSource.fx = fx
         grabber.onFrame = { [weak self] pb in self?.publish(pb) }
+        grabber.block(privacy)
         grabber.use(fx.source)
         fx.onSource = { [weak self] s in self?.grabber.use(s) }
     }
@@ -142,6 +167,7 @@ final class DeviceSource: NSObject, CMIOExtensionDeviceSource {
 
     /// Clean one frame (fit to 1080p, restore edge detail) and hand it to the apps that are watching.
     private func publish(_ pb: CVPixelBuffer) {
+        if privacy { return }   // a frame already in flight when the kill switch went on is dropped
         lastFrame = Date()
         var img = CIImage(cvPixelBuffer: pb)
         let e = img.extent
@@ -193,19 +219,35 @@ final class DeviceSource: NSObject, CMIOExtensionDeviceSource {
         clients += 1
         klog.notice("startStreaming clients=\(self.clients)")
         guard clients == 1 else { return }
-        grabber.start()
+        if !privacy { grabber.start() }
         // While the Kiyo is unplugged or still starting, send a dark frame so apps do not freeze.
         let t = DispatchSource.makeTimerSource(queue: timerQueue)
-        t.schedule(deadline: .now() + 1, repeating: 0.2)
+        t.schedule(deadline: .now() + (privacy ? 0.01 : 1), repeating: 0.2)
         t.setEventHandler { [weak self] in
             guard let self = self else { return }
-            if Date().timeIntervalSince(self.lastFrame) > 1 {
+            if self.privacy {
+                self.send(self.offFrame)
+            } else if Date().timeIntervalSince(self.lastFrame) > 1 {
                 self.grabber.start()
                 self.send(CIImage(color: CIColor(red: 0.05, green: 0.05, blue: 0.07))
                     .cropped(to: CGRect(x: 0, y: 0, width: Int(kWidth), height: Int(kHeight))))
             }
         }
         t.resume(); idleTimer = t
+    }
+
+    /// Kill switch on: stop the real camera and send the "Camera off" frame at once. Off: film again.
+    func setPrivacy(_ on: Bool) {
+        timerQueue.async {
+            guard on != self.privacy else { return }
+            self.privacy = on
+            UserDefaults.standard.set(on, forKey: "privacy")
+            klog.notice("privacy -> \(on ? "on" : "off", privacy: .public)")
+            self.grabber.block(on)
+            if on { if self.clients > 0 { self.send(self.offFrame) } } else if self.clients > 0 { self.grabber.start() }
+            self.streamSource.stream.notifyPropertiesChanged(
+                [StreamSource.privacyProp: CMIOExtensionPropertyState<AnyObject>(value: (on ? "on" : "off") as NSString)])
+        }
     }
 
     func stopStreaming() {
@@ -235,8 +277,10 @@ final class StreamSource: NSObject, CMIOExtensionStreamSource {
     /// Effect settings as JSON (read and write) and live effect status (read only), for Kiyo Studio.
     static let fxProp = CMIOExtensionProperty(rawValue: "4cc_kfx _glob_0000")
     static let statusProp = CMIOExtensionProperty(rawValue: "4cc_kst _glob_0000")
+    /// Kill switch, "on" or "off" (read and write), for Kiyo Studio and `kiyoctl privacy`.
+    static let privacyProp = CMIOExtensionProperty(rawValue: "4cc_kpv _glob_0000")
     var availableProperties: Set<CMIOExtensionProperty> {
-        [.streamActiveFormatIndex, .streamFrameDuration, StreamSource.fxProp, StreamSource.statusProp]
+        [.streamActiveFormatIndex, .streamFrameDuration, StreamSource.fxProp, StreamSource.statusProp, StreamSource.privacyProp]
     }
 
     func streamProperties(forProperties properties: Set<CMIOExtensionProperty>) throws -> CMIOExtensionStreamProperties {
@@ -253,10 +297,19 @@ final class StreamSource: NSObject, CMIOExtensionStreamSource {
                 attributes: CMIOExtensionPropertyAttributes(minValue: nil, maxValue: nil, validValues: nil, readOnly: true)),
                 forProperty: StreamSource.statusProp)
         }
+        if properties.contains(StreamSource.privacyProp) {
+            let on = (device.source as? DeviceSource)?.privacy ?? false
+            p.setPropertyState(CMIOExtensionPropertyState(value: (on ? "on" : "off") as NSString,
+                attributes: CMIOExtensionPropertyAttributes(minValue: nil, maxValue: nil, validValues: nil, readOnly: false)),
+                forProperty: StreamSource.privacyProp)
+        }
         return p
     }
 
     func setStreamProperties(_ streamProperties: CMIOExtensionStreamProperties) throws {
+        if let v = streamProperties.propertiesDictionary[StreamSource.privacyProp]?.value as? String {
+            (device.source as? DeviceSource)?.setPrivacy(v == "on")
+        }
         if let json = streamProperties.propertiesDictionary[StreamSource.fxProp]?.value as? String {
             fx?.update(json: json)
         }
