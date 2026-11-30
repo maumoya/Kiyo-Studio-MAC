@@ -613,7 +613,8 @@ final class FXEngine {
                 guard a > 5, b > a * 0.12 else { continue }                 // eye shut or too small: leave it
                 let midL = CGPoint(x: (lx.max()! + lx.min()!) / 2, y: (ly.max()! + ly.min()!) / 2)
                 let m = f.at(midL.x, midL.y)
-                let iris = pupil ?? m
+                // Vision sometimes hands back a pupil at NaN or far off the eye: use the eye centre then.
+                let iris = pupil.flatMap { $0.x.isFinite && $0.y.isFinite && hypot($0.x - m.x, $0.y - m.y) < a * 1.5 ? $0 : nil } ?? m
                 let ip = f.local(iris)
                 // Looking at the screen puts the iris low: lift it to just above the middle, never past the lid.
                 let lift = min(b * 0.85, max(b * 0.45, (midL.y - ip.y) * f.unit + b * 0.5)) * strength
@@ -625,7 +626,11 @@ final class FXEngine {
                 let r = max(a * 0.75, 4)
                 let pad = max(a, b) * 0.6
                 let box = CGRect(x: m.x - a - pad, y: m.y - a - pad, width: (a + pad) * 2, height: (a + pad) * 2).integral
-                guard let w = kernel.apply(extent: box, roiCallback: { _, rr in rr.insetBy(dx: -abs(d.x) - 2, dy: -abs(d.y) - 2) },
+                // One NaN here breaks the warp's tiling and smears the whole frame, so check every number first.
+                let nums = [m.x, m.y, a, b, d.x, d.y, t.x, t.y, c, sn, r]
+                guard nums.allSatisfy({ $0.isFinite }), hypot(d.x, d.y) < b * 2 + 1,
+                      img.extent.intersects(box), box.width < img.extent.width / 3 else { continue }
+                guard let w = kernel.apply(extent: box, roiCallback: { _, rr in rr.insetBy(dx: -abs(d.x) - 4, dy: -abs(d.y) - 4) },
                                            image: img.clampedToExtent(),
                                            arguments: [CIVector(cgPoint: m), ex, ey, CIVector(cgPoint: t),
                                                        CIVector(x: d.x, y: d.y), r]) else { continue }
