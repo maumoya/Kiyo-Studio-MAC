@@ -16,4 +16,6 @@ cp "$L.ok" "$L"; sed -i '' '3d' "$L"; ok "removed line caught" "$($K guard verif
 cp "$L.ok" "$L"; sed -n 2p "$L.ok" >> "$L"; ok "copied line caught" "$($K guard verify | grep -c 'BROKEN at line 5')" "1"
 cp "$L.ok" "$L"; $K guard note "after" >/dev/null; $K guard verify >/dev/null; ok "chain continues" "$?" "0"
 $K privacy bogus >/dev/null 2>&1;  ok "privacy rejects a bad word" "$?" "2"
+$K allow add 'bad id!' >/dev/null 2>&1; ok "allow rejects a bad id" "$?" "2"
+$K allow bogus >/dev/null 2>&1;      ok "allow rejects a bad word" "$?" "2"
 rm -f "$L" "$L.ok"; exit $fail

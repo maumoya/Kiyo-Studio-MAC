@@ -279,8 +279,34 @@ final class StreamSource: NSObject, CMIOExtensionStreamSource {
     static let statusProp = CMIOExtensionProperty(rawValue: "4cc_kst _glob_0000")
     /// Kill switch, "on" or "off" (read and write), for Kiyo Studio and `kiyoctl privacy`.
     static let privacyProp = CMIOExtensionProperty(rawValue: "4cc_kpv _glob_0000")
+    /// Allow-list: code-signing IDs that may use this camera, comma-separated (read and write). Empty: every app may.
+    static let allowProp = CMIOExtensionProperty(rawValue: "4cc_kal _glob_0000")
+    /// The last app the allow-list turned away, "<count> <signing id>" (read only), for `kiyoctl guard` and `allow`.
+    static let deniedProp = CMIOExtensionProperty(rawValue: "4cc_kdn _glob_0000")
     var availableProperties: Set<CMIOExtensionProperty> {
-        [.streamActiveFormatIndex, .streamFrameDuration, StreamSource.fxProp, StreamSource.statusProp, StreamSource.privacyProp]
+        [.streamActiveFormatIndex, .streamFrameDuration, StreamSource.fxProp, StreamSource.statusProp, StreamSource.privacyProp,
+         StreamSource.allowProp, StreamSource.deniedProp]
+    }
+
+    private let lock = NSLock()
+    /// Kept in this extension's own (sandboxed) defaults, so it survives a restart.
+    private var allow = StreamSource.parse(UserDefaults.standard.string(forKey: "allow") ?? "")
+    private var denied = ""
+    private var deniedCount = 0
+
+    static func parse(_ list: String) -> [String] {
+        list.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
+    /// "com.google.Chrome" also covers its helpers ("com.google.Chrome.helper"). Kiyo Studio is always allowed.
+    static func allowed(_ id: String, _ list: [String]) -> Bool {
+        let own = (Bundle.main.bundleIdentifier ?? "").split(separator: ".").dropLast().joined(separator: ".")
+        return (list + (own.isEmpty ? [] : [own])).contains { id == $0 || id.hasPrefix($0 + ".") }
+    }
+
+    private func state(_ v: String, readOnly: Bool) -> CMIOExtensionPropertyState<AnyObject> {
+        CMIOExtensionPropertyState(value: v as NSString,
+            attributes: CMIOExtensionPropertyAttributes(minValue: nil, maxValue: nil, validValues: nil, readOnly: readOnly))
     }
 
     func streamProperties(forProperties properties: Set<CMIOExtensionProperty>) throws -> CMIOExtensionStreamProperties {
@@ -303,6 +329,9 @@ final class StreamSource: NSObject, CMIOExtensionStreamSource {
                 attributes: CMIOExtensionPropertyAttributes(minValue: nil, maxValue: nil, validValues: nil, readOnly: false)),
                 forProperty: StreamSource.privacyProp)
         }
+        lock.lock(); let list = allow.joined(separator: ","), last = denied; lock.unlock()
+        if properties.contains(StreamSource.allowProp) { p.setPropertyState(state(list, readOnly: false), forProperty: StreamSource.allowProp) }
+        if properties.contains(StreamSource.deniedProp) { p.setPropertyState(state(last, readOnly: true), forProperty: StreamSource.deniedProp) }
         return p
     }
 
@@ -310,11 +339,31 @@ final class StreamSource: NSObject, CMIOExtensionStreamSource {
         if let v = streamProperties.propertiesDictionary[StreamSource.privacyProp]?.value as? String {
             (device.source as? DeviceSource)?.setPrivacy(v == "on")
         }
+        if let v = streamProperties.propertiesDictionary[StreamSource.allowProp]?.value as? String {
+            let list = StreamSource.parse(v)
+            lock.lock(); allow = list; lock.unlock()
+            UserDefaults.standard.set(list.joined(separator: ","), forKey: "allow")
+            klog.notice("allow-list -> \(list.isEmpty ? "off" : list.joined(separator: ","), privacy: .public)")
+            stream.notifyPropertiesChanged([StreamSource.allowProp: state(list.joined(separator: ","), readOnly: false)])
+        }
         if let json = streamProperties.propertiesDictionary[StreamSource.fxProp]?.value as? String {
             fx?.update(json: json)
         }
     }
-    func authorizedToStartStream(for client: CMIOExtensionClient) -> Bool { true }
+    /// Allow-list on: an app that is not on it does not get this camera at all (one picture goes to every app,
+    /// so there is no black picture for just one of them). The refusal is published for `kiyoctl guard`.
+    func authorizedToStartStream(for client: CMIOExtensionClient) -> Bool {
+        let id = client.signingID ?? "unsigned-pid-\(client.pid)"
+        lock.lock()
+        if allow.isEmpty || StreamSource.allowed(id, allow) { lock.unlock(); return true }
+        deniedCount += 1
+        denied = "\(deniedCount) \(id)"
+        let last = denied
+        lock.unlock()
+        klog.notice("allow-list refused \(id, privacy: .public)")
+        stream.notifyPropertiesChanged([StreamSource.deniedProp: state(last, readOnly: true)])
+        return false
+    }
 
     func startStream() throws { (device.source as? DeviceSource)?.startStreaming() }
     func stopStream() throws { (device.source as? DeviceSource)?.stopStreaming() }

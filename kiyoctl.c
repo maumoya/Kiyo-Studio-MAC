@@ -14,6 +14,8 @@
 #include <IOKit/IOCFPlugIn.h>
 #include <IOKit/IOKitLib.h>
 #include <IOKit/usb/IOUSBLib.h>
+#include <ctype.h>
+#include <dispatch/dispatch.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <mach-o/dyld.h>
@@ -997,6 +999,10 @@ static GuardCam gcams[64];
 static int ngcams;
 static pthread_mutex_t cams_lock = PTHREAD_MUTEX_INITIALIZER; /* the list below */
 static char gapps[1024] = "?"; /* apps the menu bar says are using a camera; ? until macOS tells us */
+static void bypass_soon(void);              /* these four live after the kill switch, which they use */
+static void profile_hook(const char *app);
+static void kiyo_listen(void);
+static void guard_extras_start(void);
 
 static void cmio_string(CMIOObjectID id, CMIOObjectPropertySelector sel, char *out, size_t n) {
     CMIOObjectPropertyAddress a = {sel, kCMIOObjectPropertyScopeGlobal, kCMIOObjectPropertyElementMain};
@@ -1035,6 +1041,7 @@ static OSStatus on_running(CMIOObjectID id, UInt32 na, const CMIOObjectPropertyA
         guard_append(r ? "camera-on" : "camera-off", d);
         snprintf(msg, sizeof msg, "%s %s (apps: %s)", gcams[i].name, r ? "turned ON" : "turned off", gapps);
         guard_alert(msg);
+        bypass_soon();
     }
     pthread_mutex_unlock(&cams_lock);
     return 0;
@@ -1085,6 +1092,7 @@ static void guard_refresh(int first) {
 static OSStatus on_devices(CMIOObjectID id, UInt32 na, const CMIOObjectPropertyAddress *addr, void *ctx) {
     (void)id; (void)na; (void)addr; (void)ctx;
     guard_refresh(0);
+    kiyo_listen(); /* Kiyo Studio may have been (re)installed */
     return 0;
 }
 
@@ -1132,7 +1140,7 @@ static void apps_changed(const char *now) {
             if (!app_in(b, app, len) && strcmp(b, "?")) {
                 snprintf(d, sizeof d, "app=%s", app);
                 guard_append(pass ? "app-off" : "app-on", d);
-                if (!pass) { char msg[300]; snprintf(msg, sizeof msg, "%s is using a camera", app); guard_alert(msg); }
+                if (!pass) { char msg[300]; snprintf(msg, sizeof msg, "%s is using a camera", app); guard_alert(msg); profile_hook(app); }
             }
             p += len + (p[len] == ',');
         }
@@ -1189,6 +1197,7 @@ static int cmd_guard(int notify) {
     guard_path(path, sizeof path);
     guard_notify = notify;
     seed_apps();
+    signal(SIGCHLD, SIG_IGN); /* profile loads run as children: no zombies */
     printf("kiyoctl guard: watching every camera, log %s (Ctrl-C to stop)\n", path);
     guard_append("guard-start", "kiyoctl " VERSION);
     guard_refresh(1);
@@ -1201,6 +1210,7 @@ static int cmd_guard(int notify) {
         pthread_create(&t2, NULL, wait_stop, NULL);
     }
     pthread_create(&t1, NULL, watch_apps, NULL);
+    guard_extras_start();
     CFRunLoopRun();
     guard_append("guard-stop", "");
     if (log_pid > 0) kill(log_pid, SIGTERM);
@@ -1296,6 +1306,214 @@ static int cmd_privacy(int argc, char **argv) {
     return 0;
 }
 
+/* ---------- allow-list: which apps may use the Kiyo Pro camera ---------- */
+
+static const CMIOObjectPropertyAddress KAL = {0x6b616c20 /* 'kal ' */, kCMIOObjectPropertyScopeGlobal, kCMIOObjectPropertyElementMain};
+static const CMIOObjectPropertyAddress KDN = {0x6b646e20 /* 'kdn ' */, kCMIOObjectPropertyScopeGlobal, kCMIOObjectPropertyElementMain};
+
+/* A string property of the Kiyo Pro stream. 0 when the camera (or this property) is missing. */
+static int stream_get(CMIOObjectID st, CMIOObjectPropertyAddress a, char *out, size_t n) {
+    CFStringRef s = NULL;
+    UInt32 used = 0;
+    out[0] = 0;
+    if (!st || !CMIOObjectHasProperty(st, &a)) return 0;
+    if (CMIOObjectGetPropertyData(st, &a, 0, NULL, sizeof s, &used, &s) != 0 || !s) return 0;
+    CFStringGetCString(s, out, (CFIndex)n, kCFStringEncodingUTF8);
+    CFRelease(s);
+    return 1;
+}
+
+/* A code-signing ID: letters, digits, '.', '_', '-'. */
+static int valid_id(const char *s) {
+    size_t n = strlen(s);
+    if (!n || n > 200) return 0;
+    for (; *s; s++) if (!isalnum((unsigned char)*s) && !strchr("._-", *s)) return 0;
+    return 1;
+}
+
+static int cmd_allow(int argc, char **argv) {
+    const char *sub = argc > 0 ? argv[0] : "list", *id = argc > 1 ? argv[1] : "";
+    int add = !strcmp(sub, "add"), rm = !strcmp(sub, "remove"), off = !strcmp(sub, "off");
+    if (!add && !rm && !off && strcmp(sub, "list")) { fprintf(stderr, "kiyoctl: allow takes list, add <id>, remove <id> or off\n"); return 2; }
+    if ((add || rm) && !valid_id(id)) { fprintf(stderr, "kiyoctl: '%s' is not an app ID (like com.google.Chrome)\n", id); return 2; }
+    CMIOObjectID st = kiyo_pro_stream();
+    char cur[4096], last[300], next[4096] = "";
+    if (!stream_get(st, KAL, cur, sizeof cur)) { fprintf(stderr, "kiyoctl: Kiyo Pro camera not found (install Kiyo Studio 0.4)\n"); return 1; }
+    if (!strcmp(sub, "list")) {
+        stream_get(st, KDN, last, sizeof last);
+        if (!cur[0]) printf("allow-list off: every app may use the Kiyo Pro camera\n");
+        else for (char *t = strtok(cur, ","); t; t = strtok(NULL, ",")) printf("%s\n", t);
+        if (last[0]) printf("last refused: %s (count, app)\n", last);
+        return 0;
+    }
+    if (!off) {
+        int had = 0;
+        for (char *t = strtok(cur, ","); t; t = strtok(NULL, ",")) {
+            if (!strcmp(t, id)) { had = 1; if (rm) continue; }
+            size_t l = strlen(next);
+            snprintf(next + l, sizeof next - l, "%s%s", l ? "," : "", t);
+        }
+        if (add && !had) { size_t l = strlen(next); snprintf(next + l, sizeof next - l, "%s%s", l ? "," : "", id); }
+    }
+    CFStringRef v = CFStringCreateWithCString(NULL, next, kCFStringEncodingUTF8);
+    CMIOObjectPropertyAddress a = KAL;
+    OSStatus e = CMIOObjectSetPropertyData(st, &a, 0, NULL, sizeof v, &v);
+    CFRelease(v);
+    int took = 0;
+    for (int i = 0; e == 0 && i < 20 && !took; i++) { if (stream_get(st, KAL, cur, sizeof cur) && !strcmp(cur, next)) took = 1; else pause_ms(50); }
+    char detail[4200];
+    snprintf(detail, sizeof detail, "list=%s; took=%s; via=cli", next[0] ? next : "off", took ? "yes" : "no");
+    guard_append("allow-list", detail);
+    if (!took) { fprintf(stderr, "kiyoctl: the Kiyo Pro camera did not take the new list\n"); return 1; }
+    if (next[0]) printf("only these apps (and Kiyo Studio) may use the Kiyo Pro camera: %s\n", next);
+    else printf("allow-list off: every app may use the Kiyo Pro camera\n");
+    return 0;
+}
+
+/* ---------- guard extras: bypass warning, refused apps, setting changes, per-app profiles ---------- */
+
+/* Bypass: the real Kiyo runs while the Kiyo Pro camera does not (or is switched off), so some app
+ * opened the real camera directly and the kill switch and allow-list do not cover it. */
+static int bypassing;
+static void bypass_check(void *ctx) {
+    (void)ctx;
+    char pv[16], real[128] = "";
+    snprintf(pv, sizeof pv, "%s", virtual_privacy(kiyo_pro_stream()));
+    int pro = 0;
+    pthread_mutex_lock(&cams_lock);
+    for (int i = 0; i < ngcams; i++) {
+        UInt32 r = cmio_running(gcams[i].id);
+        if (!strcmp(gcams[i].uid, KIYO_PRO_UID)) pro = r != 0;
+        else if (r && strstr(gcams[i].name, "Kiyo")) snprintf(real, sizeof real, "%s", gcams[i].name);
+    }
+    pthread_mutex_unlock(&cams_lock);
+    int by = real[0] && (!pro || !strcmp(pv, "on"));
+    if (by == bypassing) return;
+    bypassing = by;
+    char d[1300], msg[400];
+    snprintf(d, sizeof d, "camera=%s; kiyo-pro=%s; privacy=%s; apps=%s", by ? real : "-", pro ? "running" : "idle", pv, gapps);
+    guard_append(by ? "bypass" : "bypass-end", d);
+    if (by) {
+        snprintf(msg, sizeof msg, "%s uses %s directly: it skips your kill switch and allow-list", gapps, real);
+        guard_alert(msg);
+    }
+}
+/* Give the Kiyo Pro camera a moment to open or close the real one first. */
+static void bypass_soon(void) {
+    dispatch_after_f(dispatch_time(DISPATCH_TIME_NOW, 1500 * NSEC_PER_MSEC), dispatch_get_main_queue(), NULL, bypass_check);
+}
+
+static char kdn_last[300];
+static OSStatus on_kiyo_prop(CMIOObjectID id, UInt32 na, const CMIOObjectPropertyAddress *addr, void *ctx) {
+    (void)ctx;
+    for (UInt32 k = 0; k < na; k++) {
+        char v[4096], d[4200], msg[400];
+        if (addr[k].mSelector == KPV.mSelector) bypass_soon();
+        if (addr[k].mSelector == KDN.mSelector && stream_get(id, KDN, v, sizeof v) && v[0] && strcmp(v, kdn_last)) {
+            snprintf(kdn_last, sizeof kdn_last, "%s", v);
+            const char *app = strchr(v, ' ') ? strchr(v, ' ') + 1 : v;
+            snprintf(d, sizeof d, "app=%s; refused=%.*s", app, (int)strcspn(v, " "), v);
+            guard_append("app-blocked", d);
+            snprintf(msg, sizeof msg, "%s was refused the Kiyo Pro camera (not on your allow-list)", app);
+            guard_alert(msg);
+        }
+        if (addr[k].mSelector == KAL.mSelector && stream_get(id, KAL, v, sizeof v)) {
+            snprintf(d, sizeof d, "list=%s", v[0] ? v : "off"); /* logs every change, by kiyoctl or anything else */
+            guard_append("allow-list-changed", d);
+        }
+    }
+    return 0;
+}
+
+/* Listen to the Kiyo Pro camera's switch, allow-list and refusals (again after a reinstall). */
+static void kiyo_listen(void) {
+    static CMIOObjectID listening;
+    CMIOObjectID st = kiyo_pro_stream();
+    if (!st || st == listening) return;
+    listening = st;
+    const CMIOObjectPropertyAddress *props[] = {&KPV, &KAL, &KDN};
+    for (int i = 0; i < 3; i++) {
+        CMIOObjectPropertyAddress a = *props[i];
+        if (CMIOObjectHasProperty(st, &a)) CMIOObjectAddPropertyListener(st, &a, on_kiyo_prop, NULL);
+    }
+    stream_get(st, KDN, kdn_last, sizeof kdn_last); /* an old refusal is not news */
+}
+
+/* Settings: kiyoctl cannot tell who changed one, only that it changed. Values an auto mode drives are skipped. */
+static volatile time_t quiet_until; /* our own profile load is not news either */
+static int auto_driven(const char *name, const long *cur, const int *ok) {
+    long af = 0, ae = 0, awb = 0;
+    for (int c = 0; c < NCONTROLS; c++) {
+        if (!ok[c]) continue;
+        if (!strcmp(CONTROLS[c].name, "auto-focus")) af = cur[c];
+        if (!strcmp(CONTROLS[c].name, "auto-exposure-mode")) ae = cur[c];
+        if (!strcmp(CONTROLS[c].name, "auto-white-balance-temp")) awb = cur[c];
+    }
+    return (!strcmp(name, "focus-abs") && af == 1) || (!strcmp(name, "exposure-time-abs") && ae != 1) ||
+           (!strcmp(name, "gain") && ae != 1) || (!strcmp(name, "white-balance-temp") && awb == 1);
+}
+static void *watch_settings(void *arg) {
+    (void)arg;
+    long last[NCONTROLS];
+    int had[NCONTROLS], have = 0;
+    for (;;) {
+        Camera cams[16];
+        int n = find_cameras(cams, 16);
+        const Camera *k = NULL;
+        for (int i = 0; i < n && !k; i++) if (is_kiyo(&cams[i])) k = &cams[i];
+        if (k) {
+            long cur[NCONTROLS];
+            int ok[NCONTROLS];
+            char d[1500] = "";
+            for (int c = 0; c < NCONTROLS; c++) ok[c] = get(k, CONTROLS[c].name, GET_CUR, &cur[c]);
+            for (int c = 0; have && time(NULL) >= quiet_until && c < NCONTROLS; c++) {
+                if (!ok[c] || !had[c] || cur[c] == last[c] || auto_driven(CONTROLS[c].name, cur, ok)) continue;
+                size_t l = strlen(d);
+                snprintf(d + l, sizeof d - l, "%s%s %ld->%ld", l ? "; " : "", CONTROLS[c].name, last[c], cur[c]);
+            }
+            if (d[0]) {
+                guard_append("setting-changed", d);
+                char msg[300];
+                snprintf(msg, sizeof msg, "%s settings changed (%.150s). To put yours back: kiyoctl load", k->name, d);
+                guard_alert(msg);
+            }
+            memcpy(last, cur, sizeof last);
+            memcpy(had, ok, sizeof had);
+            have = 1;
+        } else have = 0;
+        for (int i = 0; i < n; i++) (*cams[i].intf)->Release(cams[i].intf);
+        sleep(3);
+    }
+    return NULL;
+}
+
+/* An app started using a camera: if ~/.kiyoctl.d/<app id> exists, load it. */
+static void profile_hook(const char *app) {
+    const char *home = getenv("HOME");
+    char path[1024], self[4096], d[1300];
+    uint32_t n = sizeof self;
+    if (!home || !app[0] || app[0] == '.' || strchr(app, '/')) return;
+    snprintf(path, sizeof path, "%s/.kiyoctl.d/%s", home, app);
+    if (access(path, R_OK) != 0 || _NSGetExecutablePath(self, &n) != 0) return;
+    quiet_until = time(NULL) + 15;
+    pid_t p = fork();
+    if (p == 0) {
+        int nul = open("/dev/null", O_WRONLY);
+        if (nul >= 0) { dup2(nul, 1); dup2(nul, 2); }
+        execl(self, self, "load", path, (char *)NULL);
+        _exit(127);
+    }
+    snprintf(d, sizeof d, "app=%s; file=%s; started=%s", app, path, p > 0 ? "yes" : "no");
+    guard_append("profile-loaded", d);
+}
+
+static void guard_extras_start(void) {
+    pthread_t t;
+    kiyo_listen();
+    bypass_soon();
+    pthread_create(&t, NULL, watch_settings, NULL);
+}
+
 static int cmd_guard_main(int argc, char **argv) {
     const char *sub = argc > 0 ? argv[0] : NULL;
     if (!sub || !strcmp(sub, "--notify")) return cmd_guard(sub != NULL);
@@ -1332,7 +1550,10 @@ static void usage(void) {
         "  kiyoctl guard verify         check that no line of the guard log was changed or removed\n"
         "  kiyoctl guard log [n]        print the guard log (last n lines)\n"
         "  kiyoctl privacy on|off       kill switch: the Kiyo Pro camera sends a black \"Camera off\"\n"
-        "                               picture and closes the real camera (also: toggle, status)\n\n"
+        "                               picture and closes the real camera (also: toggle, status)\n"
+        "  kiyoctl allow [list]         which apps may use the Kiyo Pro camera (default: every app)\n"
+        "  kiyoctl allow add|remove <id>  e.g. com.google.Chrome; others are refused the camera\n"
+        "  kiyoctl allow off            every app may use it again\n\n"
         "  -d <n | vid:pid>             pick a camera (default: a Razer Kiyo, else the first)\n\n"
         "Works while another app is using the camera. Changes no firmware.\n", VERSION);
 }
@@ -1347,6 +1568,7 @@ int main(int argc, char **argv) {
 
     if (!strcmp(cmd, "guard")) return cmd_guard_main(argc - a, argv + a); /* every camera, through CoreMediaIO */
     if (!strcmp(cmd, "privacy")) return cmd_privacy(argc - a, argv + a);
+    if (!strcmp(cmd, "allow")) return cmd_allow(argc - a, argv + a);
 
     Camera cams[16];
     int n = find_cameras(cams, 16);

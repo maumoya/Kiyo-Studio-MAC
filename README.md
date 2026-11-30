@@ -100,6 +100,7 @@ kiyoctl load                       # put them back
 kiyoctl watch                      # stay running; reload ~/.kiyoctl whenever the camera is plugged in
 kiyoctl guard --notify             # stay running; log and announce every camera use and the app behind it
 kiyoctl privacy on                 # kill switch: apps get a black "Camera off" picture, real camera closed
+kiyoctl allow add us.zoom.xos      # allow-list: only listed apps get the Kiyo Pro camera (allow off = all)
 kiyoctl -d 046d:085c show          # pick another camera by vendor:product
 ```
 
@@ -157,8 +158,28 @@ the picture back; `toggle` and `status` do what they say. The setting survives a
 a `privacy-on` / `privacy-off` line in the guard log, with what triggered it (`via=cli`, `menu`, `hotkey`).
 
 Honest limits: the switch covers apps that use the **Kiyo Pro** camera. An app that opens the plain
-"Razer Kiyo" directly bypasses it (0.4 adds a warning for that next). kiyoctl also sends the standard USB
-privacy-shutter command to every camera; the Kiyo ignores it, some other webcams obey it.
+"Razer Kiyo" directly bypasses it; `kiyoctl guard` warns when that happens (see below). kiyoctl also sends
+the standard USB privacy-shutter command to every camera; the Kiyo ignores it, some other webcams obey it.
+
+### Allow-list, bypass warning, setting watch
+
+`kiyoctl allow add us.zoom.xos` lets only the apps you list use the Kiyo Pro camera; `allow list` shows the
+list and the last app turned away, `allow remove <id>` drops one, `allow off` lets every app in again. Apps
+are named by code-signing ID (`codesign -dv /Applications/zoom.us.app` prints it as `Identifier=`); an ID
+also covers its helpers (`com.google.Chrome` covers `com.google.Chrome.helper`). Kiyo Studio is always
+allowed. While `kiyoctl guard` runs, it also:
+
+- logs `app-blocked` and alerts when the allow-list turns an app away,
+- logs `bypass` and alerts when the real Razer Kiyo runs while the Kiyo Pro is idle or the kill switch is
+  on (an app went around both), and `bypass-end` when it stops,
+- logs `setting-changed` (`brightness 128->200`) when a camera setting changes behind your back,
+- loads `~/.kiyoctl.d/<app>` (a file made with `kiyoctl save`), if there is one, when that app starts using
+  the camera, and logs `profile-loaded`.
+
+Honest limits: a turned-away app gets no camera at all (one picture goes to every app, so there is no black
+picture for just one of them). The bypass warning cannot fire while apps use both cameras at once. The
+setting watch cannot tell who made a change, and auto-driven settings (focus, exposure, white balance on
+auto) are skipped. Any program running as you can change the allow-list; the guard logs every change.
 
 ## Kiyo Studio (Mac app and "Kiyo Pro" camera)
 

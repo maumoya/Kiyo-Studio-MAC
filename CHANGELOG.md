@@ -11,6 +11,16 @@
   the global hotkey Control-Option-Command-K. When on, the Kiyo Pro camera sends apps a black "Camera off"
   picture and closes the real camera (its light goes off); the choice survives a restart. Every switch is
   written to the guard log with what triggered it.
+- Allow-list: `kiyoctl allow add|remove|list|off`. When set, only the listed apps (by code-signing ID;
+  "com.google.Chrome" also covers its helpers) get the Kiyo Pro camera, and Kiyo Studio is always allowed.
+  An app that is turned away gets no camera, and the guard logs `app-blocked` and raises an alert. List
+  changes are logged as `allow-list` (from kiyoctl) and `allow-list-changed` (from anywhere).
+- Bypass warning: `kiyoctl guard` warns (`bypass`) when the real Razer Kiyo runs while the Kiyo Pro is not
+  in use or the kill switch is on, so an app that skips the Kiyo Pro is no longer silent.
+- Setting watch: `kiyoctl guard` logs `setting-changed` when a camera setting changes behind your back
+  (settings driven by an auto mode are skipped).
+- Per-app profiles: with `kiyoctl guard` running, `~/.kiyoctl.d/<app>` (a `kiyoctl save` file) is loaded
+  when that app starts using the camera (`profile-loaded`).
 - The 0.4 roadmap (Guard security, anti-cloning, market gaps) is in `docs/ROADMAP-0.4.md`.
 
 ## 0.3.1
