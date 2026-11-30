@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0
+- LOOKS tab: six original characters (wizard, caped strongman, tech suit, speedy fox, mechanic, bug hero) that follow your mouth, eyes and brows.
+- Try-on: skin tone, haircut and hair colour, clothes (kept on you by the person mask).
+- Cosmetic skin view: texture and evenness. Not a medical check; see a dermatologist about spots that change.
+- Camera scan (APP tab): shows only what your camera can do; ring light, gyro and stabilization are not controllable over USB.
+- Quality: Fast send (720p capture) or Best (1080p).
+- Picture badges now stay inside the video.
+
 ## 0.3.1
 
 - Install status line shows the camera version and build.
