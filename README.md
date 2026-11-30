@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/header.png" alt="Razer Kiyo on Mac, finally in focus: focus, exposure, white balance and zoom on a Mac, plus a real Mac camera driver (Kiyo Studio's Kiyo Pro camera, a macOS system extension, no kernel extension). By Mauricio Alonso Moya Tapia" width="100%">
+  <img src="assets/header.png" alt="Kiyo Studio for Mac, finally in focus: focus, exposure, white balance and zoom on a Mac, plus a real Mac camera driver (Kiyo Studio's Kiyo Pro camera, a macOS system extension, no kernel extension). By Mauricio Alonso Moya Tapia" width="100%">
 </p>
 
 <p align="center">
