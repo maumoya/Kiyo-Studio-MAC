@@ -10,6 +10,10 @@
   saved or uploaded. Needs Screen Recording permission for the call window.
 - Test on a camera: the same check on a plain Razer Kiyo or the Kiyo Pro with a STYLE character on.
 - `extras/check-bench`: command-line bench of the same analyzer (score, CPU %, fps).
+- Build 20: CHECK shows an AI ↔ REAL scale (needle) and one diverging bar per sign: left (red) leans AI or
+  edited, right (green) leans real; longer bars count more. A suspicion scale, not a probability.
+- Build 20: pulse read in 1.6 s overlapping windows (steadier on webcams); "no readable pulse" now counts as
+  neutral instead of suspicious. Razer Kiyo real face: score 25.3 → 23.6 (lower = more real).
 
 ## 0.4.1
 - CAMERA tab > Source: pick any physical camera (USB such as the Razer Kiyo or an ASUS webcam, built-in, Continuity Camera) to feed Kiyo Pro and all its effects. Kiyo Pro itself is never listed, so it cannot film itself. The pick is saved in the profile; if that camera is unplugged, Kiyo Pro falls back to the Razer Kiyo and switches back when it returns.

@@ -22,7 +22,7 @@ struct CheckResult: Equatable {
     var faceWidth = 0.0     // share of the frame width, for the bench
     var verdict: String {
         guard let s = score else { return faces == 0 ? "No face in the window" : "Collecting… keep the call running" }
-        return s < 30 ? "Looks natural" : s < 60 ? "Unclear: some signs" : "Several signs of a generated or swapped face"
+        return s < 30 ? "Looks real" : s < 60 ? "Unclear: some signs of editing" : "Several signs of a generated or swapped face"
     }
 }
 
@@ -138,14 +138,31 @@ enum Pulse {
             let v = c[j] * (1 - a) + c[j + 1] * a
             r[i] = v.x; g[i] = v.y; b[i] = v.z
         }
-        func norm(_ x: inout [Double]) { let m = vDSP.mean(x); if m > 1 { x = vDSP.divide(x, m) } }
-        norm(&r); norm(&g); norm(&b)
-        var X = vDSP.subtract(vDSP.multiply(3, r), vDSP.multiply(2, g))
-        var Y = vDSP.add(vDSP.add(vDSP.multiply(1.5, r), g), vDSP.multiply(-1.5, b))
-        highPass(&X); highPass(&Y)
-        let sx = std(X), sy = std(Y)
-        guard sy > 1e-9 else { return nil }
-        var s = vDSP.subtract(X, vDSP.multiply(sx / sy, Y))
+        // CHROM in 1.6 s windows, half overlap, added back together: each window gets its own colour balance,
+        // so head movement, a smile or auto-exposure in one moment does not swamp the whole 12 s.
+        let L = Int(fs * 1.6), hop = L / 2
+        guard n >= 2 * L else { return nil }
+        let wl = vDSP.window(ofType: Double.self, usingSequence: .hanningDenormalized, count: L, isHalfWindow: false)
+        var s = [Double](repeating: 0, count: n)
+        var st = 0
+        while st + L <= n {
+            var rr = Array(r[st..<st + L]), gg = Array(g[st..<st + L]), bb = Array(b[st..<st + L])
+            let mr = vDSP.mean(rr), mg = vDSP.mean(gg), mb = vDSP.mean(bb)
+            if mr > 1e-6 && mg > 1e-6 && mb > 1e-6 {
+                rr = vDSP.divide(rr, mr); gg = vDSP.divide(gg, mg); bb = vDSP.divide(bb, mb)
+                let X = vDSP.subtract(vDSP.multiply(3, rr), vDSP.multiply(2, gg))
+                let Y = vDSP.add(vDSP.add(vDSP.multiply(1.5, rr), gg), vDSP.multiply(-1.5, bb))
+                let sy = std(Y)
+                if sy > 1e-9 {
+                    var w = vDSP.subtract(X, vDSP.multiply(std(X) / sy, Y))
+                    w = vDSP.add(-vDSP.mean(w), w)
+                    w = vDSP.multiply(w, wl)
+                    for i in 0..<L { s[st + i] += w[i] }
+                }
+            }
+            st += hop
+        }
+        highPass(&s)
         let hann = vDSP.window(ofType: Double.self, usingSequence: .hanningDenormalized, count: n, isHalfWindow: false)
         s = vDSP.multiply(s, hann)
         let freqs = Array(stride(from: 0.5, through: 4.0, by: 0.05))
@@ -343,10 +360,12 @@ final class CheckAnalyzer {
            let f = Pulse.estimate(pulseT, forehead), let c = Pulse.estimate(pulseT, cheeks) {
             let agree = abs(f.bpm - c.bpm) <= 9
             s.ready = true
-            s.suspicion = clamp((1.5 - all.snr) / 7) * (agree ? 0.8 : 1) + (agree ? 0 : 0.2)
-            s.suspicion = clamp(s.suspicion)
+            // A clear pulse is good evidence of real skin. No readable pulse is weak evidence either way: webcams,
+            // smiles, movement and call compression often hide it. So it sits at neutral (0.5), never at "fake".
+            s.suspicion = clamp((1.5 - all.snr) / 5.5) * 0.5 + (agree || all.snr <= -4 ? 0 : 0.05)
             s.detail = all.snr >= 1.5 ? String(format: "Steady pulse ~%.0f bpm (SNR %.1f dB)%@", all.bpm, all.snr, agree ? ", forehead and cheeks agree" : "")
-                : String(format: "No clear pulse (SNR %.1f dB)%@", all.snr, agree ? "" : "; forehead and cheeks disagree")
+                : all.snr > -4 ? String(format: "Faint pulse ~%.0f bpm (SNR %.1f dB)", all.bpm, all.snr)
+                : String(format: "No readable pulse (SNR %.1f dB): common on webcams, counts as neutral", all.snr)
         }
         out.append(s)
         // Blinks

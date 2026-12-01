@@ -284,25 +284,11 @@ struct CheckTab: View {
                 Card {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(c.source).font(.system(size: 10, design: .monospaced)).foregroundStyle(Theme.secondary).lineLimit(1)
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text(c.result.score.map { String(format: "%.0f", $0) } ?? "–")
-                                .font(.system(size: 34, weight: .black, design: .monospaced)).foregroundStyle(color(c.result.score))
-                            Text("/ 100").font(.system(size: 11)).foregroundStyle(Theme.secondary)
-                            Spacer()
-                        }
+                        RealGauge(score: c.result.score)
                         Text(c.result.verdict).font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.text)
-                        ForEach(c.result.signals) { s in
-                            HStack(alignment: .top, spacing: 8) {
-                                Circle().fill(s.ready ? color(s.suspicion * 100) : Theme.border).frame(width: 7, height: 7).padding(.top, 3)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(s.name).font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.text)
-                                    Text(s.ready ? s.detail : "collecting…").font(.system(size: 9)).foregroundStyle(Theme.secondary)
-                                }
-                                Spacer()
-                                Text(s.ready ? String(format: "%.0f", s.suspicion * 100) : "–")
-                                    .font(.system(size: 10, weight: .bold, design: .monospaced)).foregroundStyle(Theme.secondary)
-                            }
-                        }
+                        SignalBars(signals: c.result.signals)
+                        Text("Bars point to what each sign says; longer bars count more. They add up to the needle. Not a probability.")
+                            .font(.system(size: 8)).foregroundStyle(Theme.secondary)
                     }
                 }
             }
@@ -323,5 +309,92 @@ struct CheckTab: View {
     private func color(_ s: Double?) -> Color {
         guard let s else { return Theme.secondary }
         return s < 30 ? Theme.neon : s < 60 ? .yellow : Theme.danger
+    }
+}
+
+/// The needle: where the whole check lands between AI / edited (left) and real (right). Not a probability.
+struct RealGauge: View {
+    let score: Double?          // suspicion 0…100; the needle shows 100 − score toward REAL
+    var body: some View {
+        let real = score.map { 100 - $0 }
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(real.map { String(format: "%.0f", $0) } ?? "–")
+                    .font(.system(size: 30, weight: .black, design: .monospaced)).foregroundStyle(tint(real))
+                Text("/ 100 toward REAL").font(.system(size: 10)).foregroundStyle(Theme.secondary)
+                Spacer()
+            }
+            GeometryReader { g in
+                let w = g.size.width
+                ZStack(alignment: .leading) {
+                    LinearGradient(colors: [Theme.danger, .yellow.opacity(0.8), Theme.neon], startPoint: .leading, endPoint: .trailing)
+                        .frame(height: 8).clipShape(Capsule()).opacity(0.85)
+                    ForEach([0.3, 0.7], id: \.self) { t in
+                        Rectangle().fill(Theme.canvas).frame(width: 2, height: 8).offset(x: w * t - 1)
+                    }
+                    if let r = real {
+                        Rectangle().fill(Theme.text).frame(width: 3, height: 18)
+                            .shadow(color: tint(r), radius: 4)
+                            .offset(x: max(0, min(w - 3, w * r / 100 - 1.5)))
+                            .animation(.easeOut(duration: 0.4), value: r)
+                    }
+                }.frame(height: 18)
+            }.frame(height: 18)
+            HStack {
+                Text("◀ AI / EDITED").foregroundStyle(Theme.danger)
+                Spacer()
+                Text("UNCLEAR").foregroundStyle(Theme.secondary)
+                Spacer()
+                Text("REAL ▶").foregroundStyle(Theme.neon)
+            }.font(.system(size: 8, weight: .bold, design: .monospaced))
+        }
+    }
+    private func tint(_ r: Double?) -> Color {
+        guard let r else { return Theme.secondary }
+        return r > 70 ? Theme.neon : r > 40 ? .yellow : Theme.danger
+    }
+}
+
+/// One diverging bar per sign: left (red) = looks edited or generated, right (green) = looks real.
+/// Length = how strongly the sign leans × how much it counts in the score.
+struct SignalBars: View {
+    let signals: [CheckSignal]
+    var body: some View {
+        let maxW = signals.map(\.weight).max() ?? 1
+        VStack(alignment: .leading, spacing: 7) {
+            ForEach(signals) { s in
+                let lean = s.ready ? (0.5 - s.suspicion) * 2 * (s.weight / max(maxW, 1e-6)) : 0   // −1 AI … +1 real
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(s.name).font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.text)
+                            .frame(width: 104, alignment: .leading).lineLimit(1)
+                        GeometryReader { g in
+                            let half = g.size.width / 2
+                            ZStack(alignment: .leading) {
+                                Rectangle().fill(Theme.raised).frame(height: 10)
+                                if s.ready {
+                                    Rectangle().fill(lean < 0 ? Theme.danger : Theme.neon)
+                                        .frame(width: max(2, abs(lean) * half), height: 10)
+                                        .offset(x: lean < 0 ? half - abs(lean) * half : half)
+                                        .animation(.easeOut(duration: 0.4), value: lean)
+                                } else {
+                                    Text("collecting…").font(.system(size: 8, design: .monospaced)).foregroundStyle(Theme.secondary)
+                                        .frame(width: g.size.width)
+                                }
+                                Rectangle().fill(Theme.secondary.opacity(0.7)).frame(width: 1, height: 14).offset(x: half - 0.5)
+                            }
+                        }.frame(height: 14)
+                        Text(s.ready ? String(format: "%+.0f", lean * 100) : "–")
+                            .font(.system(size: 9, weight: .bold, design: .monospaced))
+                            .foregroundStyle(!s.ready ? Theme.secondary : lean < 0 ? Theme.danger : Theme.neon)
+                            .frame(width: 30, alignment: .trailing)
+                    }
+                    if s.ready {
+                        Text(s.detail).font(.system(size: 8)).foregroundStyle(Theme.secondary).lineLimit(2)
+                            .padding(.leading, 110)
+                    }
+                }
+            }
+        }
     }
 }
