@@ -13,12 +13,12 @@
 
 ## Install
 
-- `git clone https://github.com/maumoya/Razer-Kiyo-Driver-Mac-iOS && cd Razer-Kiyo-Driver-Mac-iOS && make` (needs the Xcode command line tools)
+- `git clone https://github.com/maumoya/Kiyo-Studio-MAC && cd Kiyo-Studio-MAC && make` (needs the Xcode command line tools)
 - Optional: `sudo make install`
 
 ## Files
 
-- [README.md](https://github.com/maumoya/Razer-Kiyo-Driver-Mac-iOS/blob/main/README.md): install, every command, the focus motor notes, troubleshooting
-- [kiyoctl.c](https://github.com/maumoya/Razer-Kiyo-Driver-Mac-iOS/blob/main/kiyoctl.c): the tool
-- [kiyo-sharp.m](https://github.com/maumoya/Razer-Kiyo-Driver-Mac-iOS/blob/main/kiyo-sharp.m): sharpness meter used by `kiyoctl autofocus` and `kiyoctl straight` (3x3 grid)
-- [CHANGELOG.md](https://github.com/maumoya/Razer-Kiyo-Driver-Mac-iOS/blob/main/CHANGELOG.md): versions
+- [README.md](https://github.com/maumoya/Kiyo-Studio-MAC/blob/main/README.md): install, every command, the focus motor notes, troubleshooting
+- [kiyoctl.c](https://github.com/maumoya/Kiyo-Studio-MAC/blob/main/kiyoctl.c): the tool
+- [kiyo-sharp.m](https://github.com/maumoya/Kiyo-Studio-MAC/blob/main/kiyo-sharp.m): sharpness meter used by `kiyoctl autofocus` and `kiyoctl straight` (3x3 grid)
+- [CHANGELOG.md](https://github.com/maumoya/Kiyo-Studio-MAC/blob/main/CHANGELOG.md): versions

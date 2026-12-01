@@ -3,6 +3,7 @@
 import Foundation
 import CoreMediaIO
 
+if SelfCheck.denyDebugger() { NSLog("kiyo: a debugger was attached at launch") }
 let providerSource = ProviderSource(clientQueue: nil)
 CMIOExtensionProvider.startService(provider: providerSource.provider)
 CFRunLoopRun()

@@ -92,7 +92,7 @@ TERM = [
     ("$ kiyoctl show   # before: macOS default driver only", DIM),
     ("no focus control: picture soft, blocky, one side crooked", RED),
     ("$ make && sudo make install", FG),
-    ("installed /usr/local/bin/kiyoctl and KiyoBar.app", GREEN),
+    ("installed /usr/local/bin/kiyoctl and kiyo-sharp", GREEN),
     ("$ kiyoctl straight", FG),
     ("try 1: kick to 232, set 197", DIM),
     ("grid 39 45 34 | 42 49 36 | 49 61 49  even", GREEN),
@@ -143,10 +143,10 @@ def frame(l, r, pix, noise, focus, status, shown, hold, tick):
         d.rectangle((gx + 2, gy + 2, gx + w // 3 - 2, gy + h // 3 - 2), outline=col, width=1)
         d.rounded_rectangle((gx + 6, gy + h // 3 - 24, gx + 40, gy + h // 3 - 6), 4, fill=(0, 0, 0))
         d.text((gx + 11, gy + h // 3 - 23), f"{val:2d}", fill=col, font=MONO_S)
-    # KiyoBar-style side panel
+    # Kiyo Studio side panel
     px = x + w + 20
     d.rounded_rectangle((px, y, W - 24, y + h), 10, fill=PANEL, outline=(48, 54, 61))
-    d.text((px + 18, y + 16), "KiyoBar", fill=FG, font=MONO_B)
+    d.text((px + 18, y + 16), "Kiyo Studio", fill=FG, font=MONO_B)
     label, col = {"nodriver": ("No driver", RED), "installing": ("Installing...", AMBER),
                   "crooked": ("Lens crooked", RED), "moving": ("Straightening", DIM),
                   "straight": ("Lens straight", GREEN)}[status]

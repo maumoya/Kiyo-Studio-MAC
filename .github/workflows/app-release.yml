@@ -1,0 +1,63 @@
+# App release (0.4 C3): after the owner uploads a notarized KiyoStudio-<version>.zip to a GitHub release, run
+# this by hand. It unpacks the zip, writes SHA256SUMS (every file in the app plus the zip), attaches it, and
+# signs both with SLSA provenance (keyless Sigstore), so anyone can check the hashes came from this repo.
+# `kiyoctl verify SHA256SUMS` then checks an installed Kiyo Studio against them.
+name: App release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag, e.g. v0.4.0 (its release must already hold KiyoStudio-<version>.zip)"
+        required: true
+
+permissions: read-all
+
+jobs:
+  sums:
+    name: Write SHA256SUMS
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # attach SHA256SUMS to the release
+    outputs:
+      hashes: ${{ steps.hash.outputs.hashes }}
+    steps:
+      - name: Download the app zip
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          case "$TAG" in v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "bad tag: $TAG"; exit 1;; esac
+          V="${TAG#v}"
+          gh release download "$TAG" -R "$REPO" -p "KiyoStudio-${V}.zip"
+          echo "ZIP=KiyoStudio-${V}.zip" >> "$GITHUB_ENV"
+
+      - name: Hash
+        id: hash
+        env:
+          TAG: ${{ inputs.tag }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir app && unzip -q "$ZIP" -d app
+          test -d app/KiyoDriver.app
+          (cd app && find KiyoDriver.app -type f ! -name '._*' | LC_ALL=C sort |
+              while IFS= read -r f; do sha256sum "$f"; done) > SHA256SUMS
+          sha256sum "$ZIP" >> SHA256SUMS
+          gh release upload "$TAG" -R "$REPO" SHA256SUMS --clobber
+          echo "hashes=$(sha256sum "$ZIP" SHA256SUMS | base64 -w0)" >> "$GITHUB_OUTPUT"
+
+  provenance:
+    name: Signed provenance
+    needs: sums
+    permissions:
+      actions: read # read the workflow run
+      id-token: write # keyless Sigstore signing
+      contents: write # attach the provenance to the release
+    uses: slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@v2.1.0
+    with:
+      base64-subjects: ${{ needs.sums.outputs.hashes }}
+      upload-assets: true
+      upload-tag-name: ${{ inputs.tag }}
+      provenance-name: KiyoStudio-${{ inputs.tag }}.intoto.jsonl
