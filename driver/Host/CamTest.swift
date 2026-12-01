@@ -132,7 +132,7 @@ final class CameraTester: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
     private var busy = false
     private var bits = [UInt64](repeating: 0, count: 1 << 18)   // one bit per 24-bit colour
 
-    func start(_ dev: AVCaptureDevice) {
+    func start(_ dev: AVCaptureDevice, small: Bool = false) {
         capQ.async {
             if self.session.isRunning { self.session.stopRunning() }
             self.session.beginConfiguration()
@@ -145,7 +145,14 @@ final class CameraTester: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
                 return
             }
             self.session.addInput(input)
-            self.session.sessionPreset = self.session.canSetSessionPreset(.hd1920x1080) ? .hd1920x1080 : .high
+            if small, let f = dev.formats.first(where: {
+                let d = CMVideoFormatDescriptionGetDimensions($0.formatDescription)
+                return d.width == 640 && d.height == 480 }), (try? dev.lockForConfiguration()) != nil {
+                // Low-bandwidth retry: some USB2 cameras send only damaged 720p frames on a busy hub.
+                dev.activeFormat = f; dev.unlockForConfiguration()
+            } else {
+                self.session.sessionPreset = self.session.canSetSessionPreset(.hd1920x1080) ? .hd1920x1080 : .high
+            }
             let out = AVCaptureVideoDataOutput()
             out.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
             out.alwaysDiscardsLateVideoFrames = true
@@ -166,8 +173,9 @@ final class CameraTester: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
             let ok = self.session.isRunning
             DispatchQueue.main.async {
                 self.running = ok; self.deviceID = dev.uniqueID; self.metrics = nil; self.stalled = false
-                DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
-                    if self.running && self.deviceID == dev.uniqueID && self.metrics == nil { self.stalled = true }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                    guard self.running && self.deviceID == dev.uniqueID && self.metrics == nil else { return }
+                    if small { self.stalled = true } else { self.start(dev, small: true) }
                 }
             }
         }
