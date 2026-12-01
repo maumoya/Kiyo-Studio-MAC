@@ -3,7 +3,7 @@ import hashlib, os
 def i(n): return hashlib.md5(n.encode()).hexdigest()[:24].upper()
 HOST, EXT = "io.github.kiyoctl.KiyoDriver", "io.github.kiyoctl.KiyoDriver.Camera"
 common = '''ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; CODE_SIGN_STYLE = Automatic;
-CURRENT_PROJECT_VERSION = 19; MARKETING_VERSION = 0.4.1; MACOSX_DEPLOYMENT_TARGET = 14.0; SDKROOT = macosx;
+CURRENT_PROJECT_VERSION = 20; MARKETING_VERSION = 0.5.0; MACOSX_DEPLOYMENT_TARGET = 14.0; SDKROOT = macosx;
 SWIFT_VERSION = 5.0; ENABLE_HARDENED_RUNTIME = YES; GENERATE_INFOPLIST_FILE = NO;'''
 def cfg(name, extra): return f'{i(name)} = {{isa = XCBuildConfiguration; buildSettings = {{{extra}}}; name = Release;}};'
 host = f'''CODE_SIGN_ENTITLEMENTS = Host/Host.entitlements; INFOPLIST_FILE = Host/Info.plist;
@@ -12,7 +12,7 @@ LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";'''
 ext = f'''CODE_SIGN_ENTITLEMENTS = Camera/Camera.entitlements; INFOPLIST_FILE = Camera/Info.plist;
 PRODUCT_BUNDLE_IDENTIFIER = {EXT}; PRODUCT_NAME = "$(PRODUCT_BUNDLE_IDENTIFIER)";
 LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";'''
-files = [("Host/main.swift","hm"),("Camera/main.swift","cm"),("Camera/Provider.swift","cp"),("Camera/Effects.swift","ce"),("Shared/FXSettings.swift","fs"),("Host/Studio.swift","hs"),("Host/Theme.swift","ht"),("Host/FXLink.swift","hl"),("Host/Coach.swift","hc"),("Host/Gallery.swift","hg"),("Camera/Media.swift","cx"),("Camera/Looks.swift","cl"),("Host/Caps.swift","hk"),("Shared/SelfCheck.swift","sc"),("Host/Terms.swift","hx"),("Host/CamTest.swift","hn")]
+files = [("Host/main.swift","hm"),("Camera/main.swift","cm"),("Camera/Provider.swift","cp"),("Camera/Effects.swift","ce"),("Shared/FXSettings.swift","fs"),("Host/Studio.swift","hs"),("Host/Theme.swift","ht"),("Host/FXLink.swift","hl"),("Host/Coach.swift","hc"),("Host/Gallery.swift","hg"),("Camera/Media.swift","cx"),("Camera/Looks.swift","cl"),("Host/Caps.swift","hk"),("Shared/SelfCheck.swift","sc"),("Host/Terms.swift","hx"),("Host/CamTest.swift","hn"),("Host/Check.swift","hz"),("Host/CheckSignals.swift","hy")]
 refs = "".join(f'{i("ref"+k)} = {{isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "{p}"; sourceTree = "<group>";}};\n' for p,k in files) + f'{i("bffsH")} = {{isa = PBXBuildFile; fileRef = {i("reffs")};}};\n' + f'{i("bfscH")} = {{isa = PBXBuildFile; fileRef = {i("refsc")};}};\n'
 res = [("Host/AppIcon.icns","hi"),("Camera/AppIcon.icns","ci")]
 refs += "".join(f'{i("ref"+k)} = {{isa = PBXFileReference; lastKnownFileType = image.icns; path = "{p}"; sourceTree = "<group>";}};\n' for p,k in res)
@@ -23,9 +23,9 @@ out = f'''// !$*UTF8*$!
 {i("prodH")} = {{isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = KiyoDriver.app; sourceTree = BUILT_PRODUCTS_DIR;}};
 {i("prodE")} = {{isa = PBXFileReference; explicitFileType = "wrapper.system-extension"; includeInIndex = 0; path = {EXT}.systemextension; sourceTree = BUILT_PRODUCTS_DIR;}};
 {i("bfEmbed")} = {{isa = PBXBuildFile; fileRef = {i("prodE")}; settings = {{ATTRIBUTES = (RemoveHeadersOnCopy, );}};}};
-{i("grpMain")} = {{isa = PBXGroup; children = ({i("refhm")}, {i("refcm")}, {i("refcp")}, {i("refce")}, {i("reffs")}, {i("refhs")}, {i("refht")}, {i("refhl")}, {i("refhc")}, {i("refhg")}, {i("refcx")}, {i("refcl")}, {i("refhk")}, {i("refsc")}, {i("refhx")}, {i("refhn")}, {i("refhi")}, {i("refci")}, {i("grpProd")}, ); sourceTree = "<group>";}};
+{i("grpMain")} = {{isa = PBXGroup; children = ({i("refhm")}, {i("refcm")}, {i("refcp")}, {i("refce")}, {i("reffs")}, {i("refhs")}, {i("refht")}, {i("refhl")}, {i("refhc")}, {i("refhg")}, {i("refcx")}, {i("refcl")}, {i("refhk")}, {i("refsc")}, {i("refhx")}, {i("refhn")}, {i("refhz")}, {i("refhy")}, {i("refhi")}, {i("refci")}, {i("grpProd")}, ); sourceTree = "<group>";}};
 {i("grpProd")} = {{isa = PBXGroup; children = ({i("prodH")}, {i("prodE")}, ); name = Products; sourceTree = "<group>";}};
-{i("srcH")} = {{isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = ({i("bfhm")}, {i("bfhs")}, {i("bfht")}, {i("bfhl")}, {i("bfhc")}, {i("bfhg")}, {i("bfhk")}, {i("bfhx")}, {i("bfhn")}, {i("bffsH")}, {i("bfscH")}, ); runOnlyForDeploymentPostprocessing = 0;}};
+{i("srcH")} = {{isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = ({i("bfhm")}, {i("bfhs")}, {i("bfht")}, {i("bfhl")}, {i("bfhc")}, {i("bfhg")}, {i("bfhk")}, {i("bfhx")}, {i("bfhn")}, {i("bfhz")}, {i("bfhy")}, {i("bffsH")}, {i("bfscH")}, ); runOnlyForDeploymentPostprocessing = 0;}};
 {i("srcE")} = {{isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = ({i("bfcm")}, {i("bfcp")}, {i("bfce")}, {i("bfcx")}, {i("bfcl")}, {i("bffs")}, {i("bfsc")}, ); runOnlyForDeploymentPostprocessing = 0;}};
 {i("resH")} = {{isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = ({i("bfhi")}, ); runOnlyForDeploymentPostprocessing = 0;}};
 {i("resE")} = {{isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = ({i("bfci")}, ); runOnlyForDeploymentPostprocessing = 0;}};
