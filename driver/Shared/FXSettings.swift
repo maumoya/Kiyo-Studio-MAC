@@ -38,6 +38,11 @@ struct FXSettings: Codable, Equatable {
     var outfit = "none"     // none, suit, hoodie, tee, sweater
     var skinView = "off"    // off, texture, even (cosmetic only, never a diagnosis)
     var quality = "best"    // best = 1080p, fast = 720p ("fast send")
+    // Style extras
+    var overlay = "none"    // frame drawn over the picture: none, neon, film, polaroid, gold, hearts
+    var nudgeAt = 0.0       // time of the last nudge (seconds since 1970); the picture shakes for a moment after it
+    var wave = true, clap = true, confetti = true
+    var skinMetrics = false // ANALYSIS: cosmetic estimates of look age, texture, lines and redness (never a diagnosis)
 
     static let fixedScenes = ["studio", "grid", "sunset", "office"]
     static let dynamicScenes = ["aurora", "flow", "bokeh", "pulse"]
@@ -49,6 +54,7 @@ struct FXSettings: Codable, Equatable {
     static let hairColors = ["black", "brown", "blonde", "auburn", "silver", "teal", "pink"]
     static let outfits = ["none", "suit", "hoodie", "tee", "sweater"]
     static let skinViews = ["off", "texture", "even"]
+    static let overlays = ["none", "neon", "film", "polaroid", "gold", "hearts"]
 
     /// True when a look needs the face tracked.
     var wantsLooks: Bool { character != "none" || tone != "none" || hair != "none" || outfit != "none" || skinView != "off" }

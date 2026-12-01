@@ -355,6 +355,8 @@ final class StudioModel: ObservableObject {
         if fx.hair != "none" { e.append(ActiveFX(label: "HAIR", tab: "STYLE") { $0.hair = "none" }) }
         if fx.outfit != "none" { e.append(ActiveFX(label: fx.outfit.uppercased(), tab: "STYLE") { $0.outfit = "none" }) }
         if fx.skinView != "off" { e.append(ActiveFX(label: "SKIN VIEW", tab: "STYLE") { $0.skinView = "off" }) }
+        if fx.overlay != "none" { e.append(ActiveFX(label: "\(fx.overlay.uppercased()) FRAME", tab: "STYLE") { $0.overlay = "none" }) }
+        if fx.skinMetrics { e.append(ActiveFX(label: "SKIN METRICS", tab: "STYLE") { $0.skinMetrics = false }) }
         return e
     }
 }
@@ -730,13 +732,16 @@ struct StudioView: View {
     }
 
     // STYLE: detection on top, then masks, gestures and analysis as sub-tabs.
-    static let styleSubs = ["MASKS", "GESTURES", "ANALYSIS"]
+    static let styleSubs = ["MASKS", "FRAMES", "GESTURES", "ANALYSIS"]
     @ViewBuilder var styleTab: some View {
         let s = subBinding("STYLE", "MASKS")
         Card { ToggleRow(title: "Detection", subtitle: "Shows the face box and gesture name on the picture", isOn: $m.fx.debug) }
         SubTabBar(items: Self.styleSubs, selection: s)
         switch s.wrappedValue {
-        case "GESTURES": gesturesSection
+        case "FRAMES": framesSection
+        case "GESTURES":
+            nudgeSection
+            gesturesSection
         case "ANALYSIS": analysisSection
         default:
             masksSection
@@ -783,6 +788,44 @@ struct StudioView: View {
         }
     }
 
+    // FRAMES: an overlay drawn around the picture.
+    @ViewBuilder var framesSection: some View {
+        SectionHeader(title: "Frames", trailing: "drawn over the picture")
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+            ForEach(Array(zip(FXSettings.overlays, ["🚫", "💚", "🎞️", "🖼️", "🏆", "💖"])), id: \.0) { o in
+                Button { m.fx.overlay = o.0 } label: {
+                    Card(active: m.fx.overlay == o.0) {
+                        VStack(spacing: 4) {
+                            Text(o.1).font(.system(size: 22))
+                            Text(o.0.uppercased()).font(.system(size: 9, weight: .bold)).tracking(0.8)
+                                .foregroundStyle(m.fx.overlay == o.0 ? Theme.neon : Theme.secondary)
+                        }.frame(maxWidth: .infinity)
+                    }
+                }.buttonStyle(.plain)
+                .accessibilityLabel(o.0 == "none" ? "No frame" : "Frame \(o.0)")
+                .accessibilityAddTraits(m.fx.overlay == o.0 ? .isSelected : [])
+            }
+        }
+    }
+
+    // Nudge: shakes the picture for a moment and plays Kiyo Studio's own buzz on this Mac.
+    @ViewBuilder var nudgeSection: some View {
+        SectionHeader(title: "Nudge")
+        Card {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("SHAKE THE PICTURE").font(.system(size: 11, weight: .semibold)).tracking(0.8).foregroundStyle(Theme.text)
+                    Text("Everyone in the call sees it shake; the buzz plays on this Mac")
+                        .font(.system(size: 10)).foregroundStyle(Theme.secondary)
+                }
+                Spacer()
+                Button("NUDGE") { m.fx.nudgeAt = Date().timeIntervalSince1970; NudgeSound.play() }
+                    .buttonStyle(OutlineButtonStyle())
+                    .accessibilityHint("Shakes the Kiyo Pro picture and plays a short buzz")
+            }
+        }
+    }
+
     // ANALYSIS: skin view (cosmetic, not medical).
     @ViewBuilder var analysisSection: some View {
         SectionHeader(title: "Skin view", trailing: "cosmetic")
@@ -791,11 +834,37 @@ struct StudioView: View {
                 ChipPicker(items: FXSettings.skinViews, selection: $m.fx.skinView)
                 Text("Texture lights up fine detail. Even previews a soft-focus finish.")
                     .font(.system(size: 10)).foregroundStyle(Theme.secondary)
+                ToggleRow(title: "Skin metrics", subtitle: "Cosmetic estimates from the picture; light and focus change them",
+                          isOn: $m.fx.skinMetrics)
+                if m.fx.skinMetrics {
+                    let sk = m.live["skin"] as? [String: Double] ?? [:]
+                    if sk.isEmpty {
+                        Text("Face the camera in even light…").font(.system(size: 10)).foregroundStyle(Theme.secondary)
+                    } else {
+                        metricRow("LOOK AGE", sk["age"], unit: " yrs", max: 80)
+                        metricRow("TEXTURE", sk["texture"])
+                        metricRow("FINE LINES", sk["wrinkles"])
+                        metricRow("RED SPOTS", sk["acne"])
+                        Text("Higher = more visible. A rough guess for fun, not a measurement and not a diagnosis.")
+                            .font(.system(size: 10)).foregroundStyle(Theme.secondary)
+                    }
+                }
                 Label("Not medical advice. See a dermatologist about any spot that changes in size, shape or colour.",
                       systemImage: "cross.case")
                     .font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.text)
             }
         }
+    }
+
+    func metricRow(_ name: String, _ v: Double?, unit: String = "", max top: Double = 100) -> some View {
+        HStack(spacing: 8) {
+            Text(name).font(.system(size: 9, weight: .bold)).tracking(1).foregroundStyle(Theme.secondary)
+                .frame(width: 80, alignment: .leading)
+            ProgressView(value: min(top, v ?? 0), total: top).tint(Theme.neon)
+            Text(v.map { "\(Int($0.rounded()))\(unit)" } ?? "–").font(.system(size: 11, weight: .semibold).monospacedDigit())
+                .foregroundStyle(Theme.text).frame(width: 56, alignment: .trailing)
+        }
+        .accessibilityElement(children: .combine)
     }
 
     // Face masks that follow the face.
@@ -826,6 +895,9 @@ struct StudioView: View {
                 ToggleRow(title: "✌️ Peace", subtitle: "Peace signs and sparkles", isOn: $m.fx.peace)
                 ToggleRow(title: "🤘 Rock on", subtitle: "Flames", isOn: $m.fx.rock)
                 ToggleRow(title: "🥺 Pout", subtitle: "A crying pout draws tears", isOn: $m.fx.tears)
+                ToggleRow(title: "👋 Wave", subtitle: "Swing an open hand side to side", isOn: $m.fx.wave)
+                ToggleRow(title: "👏 Clap", subtitle: "Bring both hands together", isOn: $m.fx.clap)
+                ToggleRow(title: "🎉 Confetti", subtitle: "Raise both open hands above your head", isOn: $m.fx.confetti)
             }
         }
     }
@@ -1054,4 +1126,33 @@ struct VersionPanel: View {
             }
         }
     }
+}
+
+// Kiyo Studio's own nudge buzz: a short wobbling two-tone chirp, made from scratch here (no recorded sound).
+enum NudgeSound {
+    private static let data: Data = {
+        let rate = 44_100, n = Int(Double(rate) * 0.55)
+        var pcm = Data(capacity: n * 2)
+        var phase = 0.0
+        for i in 0..<n {
+            let t = Double(i) / Double(rate)
+            let part = t < 0.22 ? 0 : 1
+            let local = part == 0 ? t : t - 0.26
+            let base = part == 0 ? 660.0 : 880.0
+            let f = base * (1 - 0.35 * min(1, local / 0.22)) * (1 + 0.04 * sin(2 * .pi * 28 * t))
+            phase += 2 * .pi * f / Double(rate)
+            let env = local < 0 ? 0 : min(1, local / 0.01) * max(0, 1 - local / (part == 0 ? 0.22 : 0.29))
+            let v = (sin(phase) * 0.7 + sin(phase * 2) * 0.2) * env * 0.5
+            var sample = Int16(max(-1, min(1, v)) * Double(Int16.max)).littleEndian
+            withUnsafeBytes(of: &sample) { pcm.append(contentsOf: $0) }
+        }
+        func u32(_ v: Int) -> Data { var x = UInt32(v).littleEndian; return Data(bytes: &x, count: 4) }
+        func u16(_ v: Int) -> Data { var x = UInt16(v).littleEndian; return Data(bytes: &x, count: 2) }
+        var d = Data("RIFF".utf8); d += u32(36 + pcm.count); d += Data("WAVEfmt ".utf8)
+        d += u32(16); d += u16(1); d += u16(1); d += u32(rate); d += u32(rate * 2); d += u16(2); d += u16(16)
+        d += Data("data".utf8); d += u32(pcm.count); d += pcm
+        return d
+    }()
+    private static var current: NSSound?
+    static func play() { current?.stop(); current = NSSound(data: data); current?.play() }
 }
