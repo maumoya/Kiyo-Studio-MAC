@@ -2,7 +2,7 @@
 
 ## Reporting a vulnerability
 
-If you find a problem, for example a way to make `kiyoctl` write outside `~/.kiyoctl`, run something
+If you find a problem, for example a way to make `kiyoctl` write outside `~/.kiyoctl` and `~/.kiyoctl-guard.log`, run something
 it should not, or send a request that could harm a camera, report it privately through GitHub's
 [private vulnerability reporting](https://github.com/maumoya/Razer-Kiyo-Driver-Mac-iOS/security/advisories/new).
 You will get an answer within 7 days.
@@ -16,3 +16,8 @@ Only the latest version on `main` is supported.
 - It sends standard USB Video Class control requests to a camera. It never reads or writes firmware.
 - It installs no kernel extension and no driver, and needs no admin rights to run.
 - It makes no network connection. `kiyo-sharp` reads camera frames in memory only; nothing is saved or sent.
+- `kiyoctl guard` never opens a camera. It listens to CoreMediaIO's "running somewhere" flag for every
+  camera and reads one public system-log line (the menu-bar camera light's app list, via `/usr/bin/log`).
+  It writes only `~/.kiyoctl-guard.log` (mode 600), each line chained to the one before with SHA-256, so
+  `kiyoctl guard verify` finds any edited, added or removed line. It cannot stop someone with write access
+  from rebuilding the whole chain; keep the last hash that `verify` prints somewhere else for that.

@@ -8,21 +8,28 @@
  * Copyright (c) 2026 Mauricio Alonso Moya Tapia. MIT License, see LICENSE.
  * Not affiliated with or endorsed by Razer Inc.
  */
+#include <CommonCrypto/CommonDigest.h>
 #include <CoreFoundation/CoreFoundation.h>
+#include <CoreMediaIO/CMIOHardware.h>
 #include <IOKit/IOCFPlugIn.h>
 #include <IOKit/IOKitLib.h>
 #include <IOKit/usb/IOUSBLib.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <mach-o/dyld.h>
+#include <pthread.h>
 #include <signal.h>
 #include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/time.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
-#define VERSION "0.2.0"
+#define VERSION "0.4.0"
 #define RAZER_VID 0x1532
 #define KIYO_PID 0x0E03
 /* 0 means "the default port" on every macOS version; the named constant changed in macOS 12. */
@@ -836,6 +843,380 @@ static int cmd_watch(int vid, int pid, const char *file) {
     return 0;
 }
 
+/* ---------- guard: which camera ran, which app used it, in a log nobody can quietly edit ----------
+ *
+ * Each line of the log is: seq TAB time TAB event TAB detail TAB prev TAB hash, where
+ * hash = SHA-256 of the first five fields and prev is the hash of the line before (64 zeros for
+ * the first). Changing, adding or removing any line breaks every hash after it, and
+ * `kiyoctl guard verify` says where. A cut-off end cannot be seen from the file alone: verify
+ * prints the last hash so it can be kept somewhere else. Nothing about the picture is recorded.
+ */
+
+#define GUARD_ZERO "0000000000000000000000000000000000000000000000000000000000000000"
+
+static void guard_path(char *buf, size_t n) {
+    const char *e = getenv("KIYOCTL_GUARD_LOG");
+    if (e && *e) snprintf(buf, n, "%s", e);
+    else snprintf(buf, n, "%s/.kiyoctl-guard.log", getenv("HOME") ? getenv("HOME") : ".");
+}
+
+static void sha256_hex(const char *s, char out[65]) {
+    unsigned char d[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256(s, (CC_LONG)strlen(s), d);
+    for (int i = 0; i < CC_SHA256_DIGEST_LENGTH; i++) snprintf(out + 2 * i, 3, "%02x", d[i]);
+}
+
+/* Tabs and line breaks would split a field, so they become spaces. */
+static void clean_field(char *s) {
+    for (; *s; s++) if (*s == '\t' || *s == '\n' || *s == '\r') *s = ' ';
+}
+
+/* Split one log line into its 6 fields (in place). Returns how many it found. */
+static int guard_fields(char *line, char *f[6]) {
+    int n = 0;
+    line[strcspn(line, "\r\n")] = 0;
+    for (char *p = line; n < 6; n++) {
+        f[n] = p;
+        char *t = strchr(p, '\t');
+        if (!t) { n++; break; }
+        *t = 0;
+        p = t + 1;
+    }
+    return n;
+}
+
+static pthread_mutex_t guard_lock = PTHREAD_MUTEX_INITIALIZER;
+static int guard_notify;
+
+static void guard_alert(const char *text) {
+    if (!guard_notify) return;
+    char script[600], safe[400];
+    size_t j = 0;
+    for (const char *p = text; *p && j < sizeof safe - 1; p++) if (*p != '"' && *p != '\\') safe[j++] = *p;
+    safe[j] = 0;
+    snprintf(script, sizeof script, "display notification \"%s\" with title \"kiyoctl guard\"", safe);
+    char *args[] = {"/usr/bin/osascript", "-e", script, NULL};
+    pid_t pid;
+    if (posix_spawn(&pid, args[0], NULL, NULL, args, NULL) == 0) waitpid(pid, NULL, 0);
+}
+
+/* Append one event. The file lock keeps two guards (or a guard and a test) from forking the chain. */
+static int guard_append(const char *event, const char *detail_in) {
+    char path[1024], last[2048] = "", detail[1024], ts[40], body[1400], hash[65], prev[65] = GUARD_ZERO;
+    long seq = 1;
+    guard_path(path, sizeof path);
+    snprintf(detail, sizeof detail, "%s", detail_in ? detail_in : "");
+    clean_field(detail);
+    pthread_mutex_lock(&guard_lock);
+    int fd = open(path, O_RDWR | O_CREAT | O_APPEND, 0600);
+    if (fd < 0 || flock(fd, LOCK_EX) != 0) {
+        fprintf(stderr, "kiyoctl: cannot write %s: %s\n", path, strerror(errno));
+        if (fd >= 0) close(fd);
+        pthread_mutex_unlock(&guard_lock);
+        return 0;
+    }
+    /* Read the last line: its seq and hash carry on into this one. */
+    off_t end = lseek(fd, 0, SEEK_END);
+    if (end > 0) {
+        off_t from = end > (off_t)sizeof last - 1 ? end - (off_t)sizeof last + 1 : 0;
+        ssize_t got = pread(fd, last, sizeof last - 1, from);
+        last[got > 0 ? got : 0] = 0;
+        char *e = last + strlen(last);
+        while (e > last && (e[-1] == '\n' || e[-1] == '\r')) *--e = 0;
+        char *l = strrchr(last, '\n');
+        char *f[6];
+        if (guard_fields(l ? l + 1 : last, f) == 6) { seq = atol(f[0]) + 1; snprintf(prev, sizeof prev, "%s", f[5]); }
+    }
+    time_t now = time(NULL);
+    struct tm tm;
+    strftime(ts, sizeof ts, "%Y-%m-%dT%H:%M:%S%z", localtime_r(&now, &tm));
+    snprintf(body, sizeof body, "%ld\t%s\t%s\t%s\t%s", seq, ts, event, detail, prev);
+    sha256_hex(body, hash);
+    dprintf(fd, "%s\t%s\n", body, hash);
+    flock(fd, LOCK_UN);
+    close(fd);
+    printf("%s  %-14s %s\n", ts, event, detail);
+    fflush(stdout);
+    pthread_mutex_unlock(&guard_lock);
+    return 1;
+}
+
+static int cmd_guard_verify(void) {
+    char path[1024], line[4096], expect[65] = GUARD_ZERO, last[65] = GUARD_ZERO;
+    guard_path(path, sizeof path);
+    FILE *f = fopen(path, "r");
+    if (!f) { fprintf(stderr, "kiyoctl: no guard log at %s yet (run: kiyoctl guard)\n", path); return 1; }
+    long n = 0;
+    while (fgets(line, sizeof line, f)) {
+        n++;
+        char copy[4096], *fl[6], body[4096], hash[65];
+        snprintf(copy, sizeof copy, "%s", line);
+        const char *why = NULL;
+        if (guard_fields(copy, fl) != 6) why = "not a guard line";
+        else if (atol(fl[0]) != n) why = "line number is wrong (a line was added or removed)";
+        else if (strcmp(fl[4], expect)) why = "does not follow the line before it";
+        else {
+            snprintf(body, sizeof body, "%s\t%s\t%s\t%s\t%s", fl[0], fl[1], fl[2], fl[3], fl[4]);
+            sha256_hex(body, hash);
+            if (strcmp(hash, fl[5])) why = "was changed after it was written";
+        }
+        if (why) {
+            printf("BROKEN at line %ld of %s: %s\n", n, path, why);
+            fclose(f);
+            return 1;
+        }
+        snprintf(expect, sizeof expect, "%s", fl[5]);
+        snprintf(last, sizeof last, "%s", fl[5]);
+    }
+    fclose(f);
+    printf("ok: %ld entries, chain intact\nlast hash %s (keep it elsewhere to also catch a cut-off end)\n", n, last);
+    return 0;
+}
+
+static int cmd_guard_log(const char *count) {
+    char path[1024], line[4096];
+    guard_path(path, sizeof path);
+    FILE *f = fopen(path, "r");
+    if (!f) { fprintf(stderr, "kiyoctl: no guard log at %s yet (run: kiyoctl guard)\n", path); return 1; }
+    long total = 0, want = count ? atol(count) : 0;
+    while (fgets(line, sizeof line, f)) total++;
+    rewind(f);
+    for (long i = 0; fgets(line, sizeof line, f); i++) {
+        char *fl[6];
+        if (want > 0 && i < total - want) continue;
+        if (guard_fields(line, fl) == 6) printf("%s  %-14s %s\n", fl[1], fl[2], fl[3]);
+    }
+    fclose(f);
+    return 0;
+}
+
+/* --- the cameras, through CoreMediaIO (the same list every Mac app sees) --- */
+
+typedef struct { CMIOObjectID id; char name[128], uid[160]; UInt32 running; int seen; } GuardCam;
+static GuardCam gcams[64];
+static int ngcams;
+static pthread_mutex_t cams_lock = PTHREAD_MUTEX_INITIALIZER; /* the list below */
+static char gapps[1024] = "?"; /* apps the menu bar says are using a camera; ? until macOS tells us */
+
+static void cmio_string(CMIOObjectID id, CMIOObjectPropertySelector sel, char *out, size_t n) {
+    CMIOObjectPropertyAddress a = {sel, kCMIOObjectPropertyScopeGlobal, kCMIOObjectPropertyElementMain};
+    CFStringRef s = NULL;
+    UInt32 used = 0;
+    out[0] = 0;
+    if (CMIOObjectGetPropertyData(id, &a, 0, NULL, sizeof s, &used, &s) == 0 && s) {
+        CFStringGetCString(s, out, (CFIndex)n, kCFStringEncodingUTF8);
+        CFRelease(s);
+    }
+    if (!out[0]) snprintf(out, n, "unknown");
+}
+
+static UInt32 cmio_running(CMIOObjectID id) {
+    CMIOObjectPropertyAddress a = {kCMIODevicePropertyDeviceIsRunningSomewhere, kCMIOObjectPropertyScopeWildcard, kCMIOObjectPropertyElementWildcard};
+    UInt32 v = 0, used = 0;
+    CMIOObjectGetPropertyData(id, &a, 0, NULL, sizeof v, &used, &v);
+    return v;
+}
+
+static void cam_detail(const GuardCam *c, char *out, size_t n) {
+    snprintf(out, n, "camera=%s; uid=%s; apps=%s", c->name, c->uid, gapps);
+}
+
+static OSStatus on_running(CMIOObjectID id, UInt32 na, const CMIOObjectPropertyAddress *addr, void *ctx) {
+    (void)na; (void)addr; (void)ctx;
+    pthread_mutex_lock(&cams_lock);
+    for (int i = 0; i < ngcams; i++) {
+        if (gcams[i].id != id) continue;
+        UInt32 r = cmio_running(id);
+        if (r == gcams[i].running) break;
+        gcams[i].running = r;
+        if (r) pause_ms(700); /* the menu bar names the app a moment after the camera starts */
+        char d[700], msg[300];
+        cam_detail(&gcams[i], d, sizeof d);
+        guard_append(r ? "camera-on" : "camera-off", d);
+        snprintf(msg, sizeof msg, "%s %s (apps: %s)", gcams[i].name, r ? "turned ON" : "turned off", gapps);
+        guard_alert(msg);
+    }
+    pthread_mutex_unlock(&cams_lock);
+    return 0;
+}
+
+/* Read the camera list again: listen to new cameras, log the ones that left. */
+static void guard_refresh(int first) {
+    CMIOObjectPropertyAddress a = {kCMIOHardwarePropertyDevices, kCMIOObjectPropertyScopeGlobal, kCMIOObjectPropertyElementMain};
+    UInt32 size = 0, used = 0;
+    CMIOObjectID ids[64];
+    int n = 0;
+    if (CMIOObjectGetPropertyDataSize(kCMIOObjectSystemObject, &a, 0, NULL, &size) == 0 && size) {
+        if (size > sizeof ids) size = sizeof ids;
+        if (CMIOObjectGetPropertyData(kCMIOObjectSystemObject, &a, 0, NULL, size, &used, ids) == 0) n = (int)(used / sizeof ids[0]);
+    }
+    pthread_mutex_lock(&cams_lock);
+    for (int i = 0; i < ngcams; i++) gcams[i].seen = 0;
+    for (int k = 0; k < n; k++) {
+        int found = 0;
+        for (int i = 0; i < ngcams; i++) if (gcams[i].id == ids[k]) { gcams[i].seen = 1; found = 1; }
+        if (found || ngcams >= 64) continue;
+        GuardCam *c = &gcams[ngcams++];
+        memset(c, 0, sizeof *c);
+        c->id = ids[k];
+        c->seen = 1;
+        cmio_string(c->id, kCMIOObjectPropertyName, c->name, sizeof c->name);
+        cmio_string(c->id, kCMIODevicePropertyDeviceUID, c->uid, sizeof c->uid);
+        c->running = cmio_running(c->id);
+        CMIOObjectPropertyAddress r = {kCMIODevicePropertyDeviceIsRunningSomewhere, kCMIOObjectPropertyScopeWildcard, kCMIOObjectPropertyElementWildcard};
+        CMIOObjectAddPropertyListener(c->id, &r, on_running, NULL);
+        char d[700], e[760];
+        cam_detail(c, d, sizeof d);
+        snprintf(e, sizeof e, "%s; running=%s", d, c->running ? "yes" : "no");
+        guard_append(first ? "camera-present" : "camera-added", e);
+        if (!first) { char msg[200]; snprintf(msg, sizeof msg, "new camera: %s", c->name); guard_alert(msg); }
+    }
+    for (int i = 0; i < ngcams; i++) {
+        if (gcams[i].seen) continue;
+        char d[700];
+        cam_detail(&gcams[i], d, sizeof d);
+        guard_append("camera-removed", d);
+        gcams[i] = gcams[--ngcams];
+        i--;
+    }
+    pthread_mutex_unlock(&cams_lock);
+}
+
+static OSStatus on_devices(CMIOObjectID id, UInt32 na, const CMIOObjectPropertyAddress *addr, void *ctx) {
+    (void)id; (void)na; (void)addr; (void)ctx;
+    guard_refresh(0);
+    return 0;
+}
+
+/* --- which app: macOS has no public call for it. The menu bar's camera light (ControlCenter)
+ * writes "cam:<app id>" to the system log each time the set of camera apps changes; guard reads
+ * that line. If macOS stops writing it, apps stay "?" and the camera events still work. --- */
+
+#define CC_PREDICATE "subsystem == \"com.apple.controlcenter\" AND category == \"sensor-indicators\" AND eventMessage BEGINSWITH \"Active activity attributions changed\""
+
+/* "... [\"mic:x\", \"cam:a\", \"cam:b\"]" -> "a,b" (or "none"). */
+static void parse_cam_apps(const char *line, char *out, size_t n) {
+    out[0] = 0;
+    for (const char *p = strstr(line, "\"cam:"); p; p = strstr(p, "\"cam:")) {
+        p += 5;
+        const char *q = strchr(p, '"');
+        if (!q) break;
+        size_t len = strlen(out);
+        snprintf(out + len, n - len, "%s%.*s", len ? "," : "", (int)(q - p), p);
+        p = q;
+    }
+    if (!out[0]) snprintf(out, n, "none");
+}
+
+static int app_in(const char *list, const char *app, size_t len) {
+    for (const char *p = list; (p = strstr(p, app)) != NULL; p++) {
+        if ((p == list || p[-1] == ',') && strncmp(p, app, len) == 0 && (p[len] == ',' || p[len] == 0)) return 1;
+    }
+    return 0;
+}
+
+/* Log app-on / app-off for every app that joined or left the list. */
+static void apps_changed(const char *now) {
+    char was[1024];
+    pthread_mutex_lock(&guard_lock);
+    snprintf(was, sizeof was, "%s", gapps);
+    snprintf(gapps, sizeof gapps, "%s", now);
+    pthread_mutex_unlock(&guard_lock);
+    for (int pass = 0; pass < 2; pass++) {
+        const char *a = pass ? was : now, *b = pass ? now : was;
+        if (!strcmp(a, "none") || !strcmp(a, "?")) continue;
+        for (const char *p = a; *p;) {
+            size_t len = strcspn(p, ",");
+            char app[256], d[300];
+            snprintf(app, sizeof app, "%.*s", (int)len, p);
+            if (!app_in(b, app, len) && strcmp(b, "?")) {
+                snprintf(d, sizeof d, "app=%s", app);
+                guard_append(pass ? "app-off" : "app-on", d);
+                if (!pass) { char msg[300]; snprintf(msg, sizeof msg, "%s is using a camera", app); guard_alert(msg); }
+            }
+            p += len + (p[len] == ',');
+        }
+    }
+}
+
+static pid_t log_pid;
+
+static void *watch_apps(void *arg) {
+    (void)arg;
+    char *args[] = {"/usr/bin/log", "stream", "--style", "compact", "--predicate", CC_PREDICATE, NULL};
+    int fds[2];
+    if (pipe(fds) != 0) return NULL;
+    posix_spawn_file_actions_t fa;
+    posix_spawn_file_actions_init(&fa);
+    posix_spawn_file_actions_adddup2(&fa, fds[1], 1);
+    posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_WRONLY, 0);
+    posix_spawn_file_actions_addclose(&fa, fds[0]);
+    if (posix_spawn(&log_pid, args[0], &fa, NULL, args, NULL) != 0) { log_pid = 0; return NULL; }
+    posix_spawn_file_actions_destroy(&fa);
+    close(fds[1]);
+    FILE *in = fdopen(fds[0], "r");
+    char line[8192], apps[1024];
+    while (in && fgets(line, sizeof line, in)) {
+        if (!strstr(line, "Active activity attributions changed")) continue;
+        parse_cam_apps(line, apps, sizeof apps);
+        apps_changed(apps);
+    }
+    return NULL;
+}
+
+/* The menu bar's latest list, from the last 30 minutes of the log, so the first events have names. */
+static void seed_apps(void) {
+    char cmd[600], line[8192], last[8192] = "";
+    snprintf(cmd, sizeof cmd, "/usr/bin/log show --last 30m --style compact --predicate '%s' 2>/dev/null", CC_PREDICATE);
+    FILE *p = popen(cmd, "r");
+    if (!p) return;
+    while (fgets(line, sizeof line, p)) if (strstr(line, "Active activity attributions changed")) snprintf(last, sizeof last, "%s", line);
+    pclose(p);
+    if (last[0]) parse_cam_apps(last, gapps, sizeof gapps);
+}
+
+static int stop_pipe[2];
+static void on_stop_signal(int sig) { (void)sig; char c = 1; (void)!write(stop_pipe[1], &c, 1); }
+static void *wait_stop(void *arg) {
+    (void)arg;
+    char c;
+    if (read(stop_pipe[0], &c, 1) == 1) CFRunLoopStop(CFRunLoopGetMain());
+    return NULL;
+}
+
+static int cmd_guard(int notify) {
+    char path[1024];
+    guard_path(path, sizeof path);
+    guard_notify = notify;
+    seed_apps();
+    printf("kiyoctl guard: watching every camera, log %s (Ctrl-C to stop)\n", path);
+    guard_append("guard-start", "kiyoctl " VERSION);
+    guard_refresh(1);
+    CMIOObjectPropertyAddress dl = {kCMIOHardwarePropertyDevices, kCMIOObjectPropertyScopeGlobal, kCMIOObjectPropertyElementMain};
+    CMIOObjectAddPropertyListener(kCMIOObjectSystemObject, &dl, on_devices, NULL);
+    pthread_t t1, t2;
+    if (pipe(stop_pipe) == 0) {
+        signal(SIGINT, on_stop_signal);
+        signal(SIGTERM, on_stop_signal);
+        pthread_create(&t2, NULL, wait_stop, NULL);
+    }
+    pthread_create(&t1, NULL, watch_apps, NULL);
+    CFRunLoopRun();
+    guard_append("guard-stop", "");
+    if (log_pid > 0) kill(log_pid, SIGTERM);
+    return 0;
+}
+
+static int cmd_guard_main(int argc, char **argv) {
+    const char *sub = argc > 0 ? argv[0] : NULL;
+    if (!sub || !strcmp(sub, "--notify")) return cmd_guard(sub != NULL);
+    if (!strcmp(sub, "verify")) return cmd_guard_verify();
+    if (!strcmp(sub, "log")) return cmd_guard_log(argc > 1 ? argv[1] : NULL);
+    if (!strcmp(sub, "note") && argc > 1) return guard_append("note", argv[1]) ? 0 : 1; /* used by tests */
+    fprintf(stderr, "kiyoctl: guard takes: (nothing), --notify, verify, log [n]\n");
+    return 2;
+}
+
 static void usage(void) {
     printf(
         "kiyoctl %s - control a Razer Kiyo (or any UVC webcam) on macOS\n\n"
@@ -856,7 +1237,11 @@ static void usage(void) {
         "  kiyoctl preset default       everything back to the camera's defaults\n"
         "  kiyoctl save [file]          write the current settings (default ~/.kiyoctl)\n"
         "  kiyoctl load [file]          put saved settings back, e.g. after a replug\n"
-        "  kiyoctl watch [file]         stay running and load them every time the camera is plugged in\n\n"
+        "  kiyoctl watch [file]         stay running and load them every time the camera is plugged in\n"
+        "  kiyoctl guard [--notify]     stay running and log every camera that turns on or off, which\n"
+        "                               app uses it, and cameras plugged in or out (~/.kiyoctl-guard.log)\n"
+        "  kiyoctl guard verify         check that no line of the guard log was changed or removed\n"
+        "  kiyoctl guard log [n]        print the guard log (last n lines)\n\n"
         "  -d <n | vid:pid>             pick a camera (default: a Razer Kiyo, else the first)\n\n"
         "Works while another app is using the camera. Changes no firmware.\n", VERSION);
 }
@@ -868,6 +1253,8 @@ int main(int argc, char **argv) {
     const char *cmd = a < argc ? argv[a++] : "help";
     if (!strcmp(cmd, "help") || !strcmp(cmd, "-h") || !strcmp(cmd, "--help")) { usage(); return 0; }
     if (!strcmp(cmd, "version") || !strcmp(cmd, "--version")) { printf("%s\n", VERSION); return 0; }
+
+    if (!strcmp(cmd, "guard")) return cmd_guard_main(argc - a, argv + a); /* every camera, through CoreMediaIO */
 
     Camera cams[16];
     int n = find_cameras(cams, 16);

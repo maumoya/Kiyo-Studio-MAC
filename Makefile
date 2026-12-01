@@ -6,7 +6,7 @@ CFLAGS ?= -O2 -Wall -Wextra
 all: kiyoctl kiyo-sharp
 
 kiyoctl: kiyoctl.c
-	$(CC) $(CFLAGS) $(ARCHS) -mmacosx-version-min=10.13 -o $@.new $< -framework IOKit -framework CoreFoundation
+	$(CC) $(CFLAGS) $(ARCHS) -mmacosx-version-min=10.13 -o $@.new $< -framework IOKit -framework CoreFoundation -framework CoreMediaIO
 	mv $@.new $@
 
 kiyo-sharp: kiyo-sharp.m
@@ -16,7 +16,7 @@ kiyo-sharp: kiyo-sharp.m
 
 
 test: kiyoctl
-	sh test.sh
+	sh test-guard.sh && sh test.sh
 
 install: all
 	install -d $(PREFIX)/bin

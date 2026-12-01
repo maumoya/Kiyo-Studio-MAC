@@ -98,6 +98,7 @@ kiyoctl preset default             # factory values
 kiyoctl save                       # write the current settings to ~/.kiyoctl
 kiyoctl load                       # put them back
 kiyoctl watch                      # stay running; reload ~/.kiyoctl whenever the camera is plugged in
+kiyoctl guard --notify             # stay running; log and announce every camera use and the app behind it
 kiyoctl -d 046d:085c show          # pick another camera by vendor:product
 ```
 
@@ -114,6 +115,37 @@ kiyoctl save
 cp extras/com.kiyoctl.watch.plist ~/Library/LaunchAgents/
 launchctl load ~/Library/LaunchAgents/com.kiyoctl.watch.plist
 ```
+
+## Guard: who used your camera
+
+`kiyoctl guard` watches **every** camera on the Mac (not only the Kiyo), through the same CoreMediaIO
+list every app sees, and writes each event to `~/.kiyoctl-guard.log`:
+
+```text
+2026-11-30T02:43:48-0500  app-on         app=com.apple.PhotoBooth
+2026-11-30T02:43:49-0500  camera-on      camera=Razer Kiyo; uid=0x13300015320e03; apps=com.apple.PhotoBooth
+2026-11-30T02:43:57-0500  camera-off     camera=Razer Kiyo; uid=0x13300015320e03; apps=com.apple.PhotoBooth
+```
+
+- `camera-on` / `camera-off`: a camera started or stopped sending pictures to any app.
+- `app-on` / `app-off`: an app joined or left the list behind the green camera light in the menu bar.
+- `camera-added` / `camera-removed`: a camera (real or virtual) was plugged in, installed or taken away.
+- `--notify` also shows a macOS notification for each one.
+
+The log is **hash-chained**: every line holds the SHA-256 of the line before it. `kiyoctl guard verify`
+recomputes the chain and names the first line that was changed, added or removed. `kiyoctl guard log 20`
+prints the last 20 events.
+
+Honest limits:
+- macOS has no public call that says which app opened a camera. Guard reads the line the menu-bar camera
+  light (ControlCenter) writes to the system log. If a macOS update stops writing it, apps show as `?` and
+  the camera events keep working.
+- Someone who can edit your files can also rebuild the whole chain. `verify` prints the last hash: keep it
+  somewhere else (a note, a message to yourself) to catch that, and to catch a cut-off end.
+- Guard records names and times only. It never opens a camera and never sees a picture.
+
+To start it at login, copy `extras/com.kiyoctl.watch.plist`, change the label and the arguments to
+`guard`, and load it the same way as the watcher above.
 
 ## Kiyo Studio (Mac app and "Kiyo Pro" camera)
 
