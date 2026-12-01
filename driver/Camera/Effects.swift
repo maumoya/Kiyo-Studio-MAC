@@ -21,6 +21,7 @@ struct FaceInfo {
     var leftPupil: CGPoint?, rightPupil: CGPoint?
     var nose: [CGPoint], innerLips: [CGPoint], outerLips: [CGPoint]
     var yaw: CGFloat = 0
+    var leftBrow: [CGPoint] = [], rightBrow: [CGPoint] = [], contour: [CGPoint] = []
     var eyeA: CGPoint { centroid(leftEye.isEmpty ? [box.origin] : leftEye) }
     var eyeB: CGPoint { centroid(rightEye.isEmpty ? [CGPoint(x: box.maxX, y: box.minY)] : rightEye) }
     /// Eye on the picture's left, eye on the picture's right.
@@ -85,6 +86,7 @@ final class FXEngine {
     private var sprites: [String: CIImage] = [:]
     private var scenes: [String: CIImage] = [:]
     private let media = MediaBackground()
+    private let looks = Looks()
     private let t0 = Date()
     private var lastRender = Date()
     private var fps: Double = 0
@@ -98,14 +100,15 @@ final class FXEngine {
 
     func update(json: String) {
         let s = FXSettings.decode(json)
-        lock.lock(); let old = settings.source; settings = s; lock.unlock()
+        lock.lock(); let old = (settings.source, settings.quality); settings = s; lock.unlock()
         UserDefaults.standard.set(s.json, forKey: "fx")
-        if s.source != old { onSource?(s.source) }
+        if s.source != old.0 || s.quality != old.1 { onSource?(s.source, s.quality) }
     }
 
-    /// Called when Kiyo Studio picks another camera to film with.
-    var onSource: ((String) -> Void)?
+    /// Called when Kiyo Studio picks another camera or quality to film with.
+    var onSource: ((String, String) -> Void)?
     var source: String { lock.lock(); defer { lock.unlock() }; return settings.source }
+    var quality: String { lock.lock(); defer { lock.unlock() }; return settings.quality }
 
     var settingsJSON: String { lock.lock(); defer { lock.unlock() }; return settings.json }
 
@@ -130,8 +133,8 @@ final class FXEngine {
         frameNo += 1
         let ext = img.extent
 
-        let needMask = s.bg != "none" || s.light == "neon"
-        let needFace = s.frame || s.eyes || s.skin != "none" || s.tears || s.light == "studio" || s.debug
+        let needMask = s.bg != "none" || s.light == "neon" || s.outfit != "none"
+        let needFace = s.frame || s.eyes || s.skin != "none" || s.tears || s.light == "studio" || s.debug || s.wantsLooks
         let needHands = s.hearts || s.thumbs || s.peace || s.rock
         if !needMask { lock.lock(); mask = nil; lock.unlock() }
         if !needFace { lock.lock(); faces = []; lock.unlock() }
@@ -147,6 +150,7 @@ final class FXEngine {
         if s.bg != "none", let m = m { out = background(out, mask: m, s: s, ext: ext) }
         out = picture(out, s)
         out = lighting(out, s, faces: fs, mask: m, ext: ext)
+        if s.wantsLooks { out = looks.render(out, faces: fs, mask: m, s: s, dt: dt) }
         if s.skin != "none" { for (i, f) in fs.enumerated() { out = skin(out, f, s.skin, dt: dt, first: i == 0) } }
         for (name, at) in ev { spawn(name, at: at, ext: ext) }
         if s.tears { for i in cry where i < fs.count { tears(fs[i]) } }
@@ -198,7 +202,9 @@ final class FXEngine {
                     newFaces.append(FaceInfo(box: b, leftEye: pts(lm?.leftEye), rightEye: pts(lm?.rightEye),
                                              leftPupil: pts(lm?.leftPupil).first, rightPupil: pts(lm?.rightPupil).first,
                                              nose: pts(lm?.nose), innerLips: pts(lm?.innerLips),
-                                             outerLips: pts(lm?.outerLips), yaw: CGFloat(o.yaw?.doubleValue ?? 0)))
+                                             outerLips: pts(lm?.outerLips), yaw: CGFloat(o.yaw?.doubleValue ?? 0),
+                                             leftBrow: pts(lm?.leftEyebrow), rightBrow: pts(lm?.rightEyebrow),
+                                             contour: pts(lm?.faceContour)))
                 }
                 newFaces.sort { $0.box.width > $1.box.width }
             }
@@ -607,7 +613,8 @@ final class FXEngine {
                 guard a > 5, b > a * 0.12 else { continue }                 // eye shut or too small: leave it
                 let midL = CGPoint(x: (lx.max()! + lx.min()!) / 2, y: (ly.max()! + ly.min()!) / 2)
                 let m = f.at(midL.x, midL.y)
-                let iris = pupil ?? m
+                // Vision sometimes hands back a pupil at NaN or far off the eye: use the eye centre then.
+                let iris = pupil.flatMap { $0.x.isFinite && $0.y.isFinite && hypot($0.x - m.x, $0.y - m.y) < a * 1.5 ? $0 : nil } ?? m
                 let ip = f.local(iris)
                 // Looking at the screen puts the iris low: lift it to just above the middle, never past the lid.
                 let lift = min(b * 0.85, max(b * 0.45, (midL.y - ip.y) * f.unit + b * 0.5)) * strength
@@ -619,7 +626,11 @@ final class FXEngine {
                 let r = max(a * 0.75, 4)
                 let pad = max(a, b) * 0.6
                 let box = CGRect(x: m.x - a - pad, y: m.y - a - pad, width: (a + pad) * 2, height: (a + pad) * 2).integral
-                guard let w = kernel.apply(extent: box, roiCallback: { _, rr in rr.insetBy(dx: -abs(d.x) - 2, dy: -abs(d.y) - 2) },
+                // One NaN here breaks the warp's tiling and smears the whole frame, so check every number first.
+                let nums = [m.x, m.y, a, b, d.x, d.y, t.x, t.y, c, sn, r]
+                guard nums.allSatisfy({ $0.isFinite }), hypot(d.x, d.y) < b * 2 + 1,
+                      img.extent.intersects(box), box.width < img.extent.width / 3 else { continue }
+                guard let w = kernel.apply(extent: box, roiCallback: { _, rr in rr.insetBy(dx: -abs(d.x) - 4, dy: -abs(d.y) - 4) },
                                            image: img.clampedToExtent(),
                                            arguments: [CIVector(cgPoint: m), ex, ey, CIVector(cgPoint: t),
                                                        CIVector(x: d.x, y: d.y), r]) else { continue }
@@ -645,6 +656,7 @@ final class FXEngine {
         o.leftPupil = mixP(n.leftPupil, p.leftPupil); o.rightPupil = mixP(n.rightPupil, p.rightPupil)
         o.nose = mix(n.nose, p.nose); o.innerLips = mix(n.innerLips, p.innerLips); o.outerLips = mix(n.outerLips, p.outerLips)
         o.yaw = p.yaw + (n.yaw - p.yaw) * k
+        o.leftBrow = mix(n.leftBrow, p.leftBrow); o.rightBrow = mix(n.rightBrow, p.rightBrow); o.contour = mix(n.contour, p.contour)
         return o
     }
 

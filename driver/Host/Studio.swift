@@ -17,6 +17,8 @@ final class StudioModel: ObservableObject {
     @Published var hw: [String: Kiyoctl.Control] = [:]
     @Published var hwCamera = "No Razer Kiyo found"
     @Published var cameras: [(name: String, id: String, note: String, supported: Bool)] = []
+    @Published var caps: [CamCap] = []          // what the real camera can do (0.4 scan)
+    @Published var capsCamera = ""
     @Published var firmware = "n/a"
     @Published var extStatus = "Kiyo Pro camera: checking…"
     @Published var extReady = false
@@ -35,6 +37,11 @@ final class StudioModel: ObservableObject {
     let appBuild = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
     /// What this version brings (from CHANGELOG.md).
     static let whatsNew = [
+        "0.4: STYLE tab (was FUN + LOOKS): six original characters that follow your mouth, eyes and brows",
+        "0.4: Try-on: skin tone, haircut and colour, clothes",
+        "0.4: Cosmetic skin view (texture, evenness); not a medical check",
+        "0.4: Camera scan shows only the controls your camera has; Fast or Best quality",
+        "0.4: Picture badges stay inside the video",
         "Kiyo Pro virtual camera with on-device effects",
         "Film with any listed camera (APP > Cameras)",
         "Backgrounds: blur, scenes, your own file or link",
@@ -113,9 +120,10 @@ final class StudioModel: ObservableObject {
 
     func refreshHardware() {
         work.async {
-            let r = Kiyoctl.show(), cams = Kiyoctl.cameras()
+            let r = Kiyoctl.show(), cams = Kiyoctl.cameras(), sc = Caps.scan()
             DispatchQueue.main.async {
                 self.cameras = cams
+                self.caps = sc.caps; self.capsCamera = sc.camera
                 if let r { self.hw = r.controls; self.hwCamera = r.camera } else { self.hw = [:] }
             }
         }
@@ -313,8 +321,13 @@ final class StudioModel: ObservableObject {
         if fx.frame { e.append(ActiveFX(label: "FRAMING", tab: "EFFECTS") { $0.frame = false }) }
         if fx.eyes { e.append(ActiveFX(label: "EYE CONTACT", tab: "EFFECTS") { $0.eyes = false }) }
         if fx.light != "natural" { e.append(ActiveFX(label: fx.light.uppercased(), tab: "EFFECTS") { $0.light = "natural" }) }
-        if fx.skin != "none" { e.append(ActiveFX(label: fx.skin.uppercased(), tab: "FUN") { $0.skin = "none" }) }
+        if fx.skin != "none" { e.append(ActiveFX(label: fx.skin.uppercased(), tab: "STYLE") { $0.skin = "none" }) }
         if fx.mirror { e.append(ActiveFX(label: "MIRROR", tab: "EFFECTS") { $0.mirror = false }) }
+        if fx.character != "none" { e.append(ActiveFX(label: fx.character.uppercased(), tab: "STYLE") { $0.character = "none" }) }
+        if fx.tone != "none" { e.append(ActiveFX(label: "TONE", tab: "STYLE") { $0.tone = "none" }) }
+        if fx.hair != "none" { e.append(ActiveFX(label: "HAIR", tab: "STYLE") { $0.hair = "none" }) }
+        if fx.outfit != "none" { e.append(ActiveFX(label: fx.outfit.uppercased(), tab: "STYLE") { $0.outfit = "none" }) }
+        if fx.skinView != "off" { e.append(ActiveFX(label: "SKIN VIEW", tab: "STYLE") { $0.skinView = "off" }) }
         return e
     }
 }
@@ -363,8 +376,10 @@ struct StudioView: View {
     var previewPane: some View {
         ZStack {
             GridTexture()
+            // The picture and its badges share one 16:9 box, so the badges always sit inside the video.
+            ZStack {
             if preview.running {
-                PreviewView(session: preview.session).padding(18)
+                PreviewView(session: preview.session)
             } else {
                 VStack(spacing: 10) {
                     Image(systemName: "video.slash").font(.system(size: 34)).foregroundStyle(Theme.secondary)
@@ -372,7 +387,7 @@ struct StudioView: View {
                         .font(.system(size: 12)).foregroundStyle(Theme.secondary)
                 }
             }
-            if m.coach.on { CoachOverlay(c: m.coach).padding(18) }
+            if m.coach.on { CoachOverlay(c: m.coach) }
             VStack {
                 HStack(spacing: 8) {
                     if preview.running { liveTag }
@@ -385,14 +400,18 @@ struct StudioView: View {
                 }
                 quickSwitches
                 Spacer()
-                HStack(spacing: 6) {
-                    ForEach(m.activeEffects) { a in
-                        ActiveChip(label: a.label, open: { m.tab = a.tab }, close: { a.off(&m.fx) })
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(m.activeEffects) { a in
+                            ActiveChip(label: a.label, open: { m.tab = a.tab }, close: { a.off(&m.fx) })
+                        }
                     }
-                    Spacer()
                 }
             }
-            .padding(26)
+            .padding(10)
+            }
+            .aspectRatio(16.0 / 9.0, contentMode: .fit)
+            .padding(18)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -426,12 +445,12 @@ struct StudioView: View {
 
     var sidebar: some View {
         VStack(spacing: 0) {
-            TabBar(items: ["CAMERA", "EFFECTS", "FUN", "COACH", "APP"], selection: $m.tab)
+            TabBar(items: ["CAMERA", "EFFECTS", "STYLE", "COACH", "APP"], selection: $m.tab)
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     switch m.tab {
                     case "EFFECTS": effectsTab
-                    case "FUN": funTab
+                    case "STYLE", "FUN", "LOOKS": styleTab
                     case "COACH": CoachTab(m: m, c: m.coach)
                     case "APP": appTab
                     default: cameraTab
@@ -563,9 +582,67 @@ struct StudioView: View {
         ChipPicker(items: FXSettings.lights, selection: $m.fx.light)
     }
 
-    // FUN: skins and gesture emojis.
-    @ViewBuilder var funTab: some View {
-        SectionHeader(title: "Skins")
+    // STYLE: everything that changes how you look (was FUN + LOOKS): characters, masks, try-on,
+    // skin view and gesture reactions, in one tab.
+    @ViewBuilder var styleTab: some View {
+        charactersSection
+        masksSection
+        tryOnSection
+        gesturesSection
+    }
+
+    @ViewBuilder var charactersSection: some View {
+        SectionHeader(title: "Characters", trailing: "follows mouth, eyes, brows")
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+            ForEach(Array(zip(FXSettings.characters, ["🚫", "🪄", "🦸", "🤖", "🦊", "🔧", "🪲"])), id: \.0) { c in
+                Button { m.fx.character = c.0 } label: {
+                    Card(active: m.fx.character == c.0) {
+                        VStack(spacing: 4) {
+                            Text(c.1).font(.system(size: 22))
+                            Text(c.0 == "techsuit" ? "TECH SUIT" : c.0 == "bughero" ? "BUG HERO" : c.0.uppercased())
+                                .font(.system(size: 9, weight: .bold)).tracking(0.8)
+                                .foregroundStyle(m.fx.character == c.0 ? Theme.neon : Theme.secondary)
+                        }.frame(maxWidth: .infinity)
+                    }
+                }.buttonStyle(.plain)
+                .accessibilityLabel(c.0 == "none" ? "No character" : "Character \(c.0)")
+                .accessibilityAddTraits(m.fx.character == c.0 ? .isSelected : [])
+            }
+        }
+    }
+
+    @ViewBuilder var tryOnSection: some View {
+        SectionHeader(title: "Try-on")
+        Card {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("SKIN TONE").font(.system(size: 9, weight: .bold)).tracking(1).foregroundStyle(Theme.secondary)
+                ChipPicker(items: FXSettings.tones, selection: $m.fx.tone)
+                Text("HAIRCUT").font(.system(size: 9, weight: .bold)).tracking(1).foregroundStyle(Theme.secondary)
+                ChipPicker(items: FXSettings.hairs, selection: $m.fx.hair)
+                if m.fx.hair != "none" {
+                    Text("HAIR COLOUR").font(.system(size: 9, weight: .bold)).tracking(1).foregroundStyle(Theme.secondary)
+                    ChipPicker(items: FXSettings.hairColors, selection: $m.fx.hairColor)
+                }
+                Text("CLOTHES").font(.system(size: 9, weight: .bold)).tracking(1).foregroundStyle(Theme.secondary)
+                ChipPicker(items: FXSettings.outfits, selection: $m.fx.outfit)
+            }
+        }
+        SectionHeader(title: "Skin view", trailing: "cosmetic")
+        Card {
+            VStack(alignment: .leading, spacing: 8) {
+                ChipPicker(items: FXSettings.skinViews, selection: $m.fx.skinView)
+                Text("Texture lights up fine detail. Even previews a soft-focus finish.")
+                    .font(.system(size: 10)).foregroundStyle(Theme.secondary)
+                Label("Not medical advice. See a dermatologist about any spot that changes in size, shape or colour.",
+                      systemImage: "cross.case")
+                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.text)
+            }
+        }
+    }
+
+    // Face masks that follow the face.
+    @ViewBuilder var masksSection: some View {
+        SectionHeader(title: "Masks", trailing: "follow your face")
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
             ForEach(Array(zip(FXSettings.skins, ["🚫", "🐶", "🐱", "🐰", "🕶️", "👑"])), id: \.0) { s in
                 Button { m.fx.skin = s.0 } label: {
@@ -579,6 +656,10 @@ struct StudioView: View {
                 }.buttonStyle(.plain)
             }
         }
+    }
+
+    // Gesture reactions and the detection overlay.
+    @ViewBuilder var gesturesSection: some View {
         SectionHeader(title: "Gestures")
         Card {
             VStack(spacing: 10) {
@@ -594,6 +675,20 @@ struct StudioView: View {
 
     // APP: login, updates, cameras, about.
     @ViewBuilder var appTab: some View {
+        SectionHeader(title: "Use in calls", trailing: "Zoom, Meet, Teams, browsers")
+        Card {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Every effect here goes out through the Kiyo Pro camera. In your call app or website, pick the camera named Kiyo Pro. Razer Kiyo is the plain picture, without effects. Each app remembers its own pick, so choose Kiyo Pro once per app (in Chrome, Settings > Privacy > Camera sets it for every site).")
+                    .font(.system(size: 11)).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Button("TEST IN BROWSER") {
+                        if let u = URL(string: "https://webcamtests.com/") { NSWorkspace.shared.open(u) }
+                    }.buttonStyle(OutlineButtonStyle())
+                    .help("Opens webcamtests.com: choose Kiyo Pro in its camera list")
+                    Spacer()
+                }
+            }
+        }
         SectionHeader(title: "App")
         Card {
             VStack(spacing: 10) {
@@ -608,6 +703,33 @@ struct StudioView: View {
         }
         SectionHeader(title: "Version")
         Card { VersionPanel(m: m) }
+        SectionHeader(title: "Camera can do", trailing: m.capsCamera)
+        Card {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("QUALITY").font(.system(size: 9, weight: .bold)).tracking(1).foregroundStyle(Theme.secondary)
+                    Spacer()
+                    Picker("", selection: $m.fx.quality) {
+                        Text("Fast · 720p").tag("fast"); Text("Best · 1080p").tag("best")
+                    }.pickerStyle(.segmented).labelsHidden().frame(width: 220)
+                    .disabled(!m.caps.contains { $0.id == "quality" && $0.present })
+                }
+                ForEach(m.caps.filter(\.present)) { c in
+                    HStack(alignment: .top) {
+                        Text(c.name).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.text)
+                        Spacer()
+                        Text(c.detail).font(.system(size: 9, design: .monospaced)).foregroundStyle(Theme.neon)
+                            .multilineTextAlignment(.trailing)
+                    }
+                }
+                let missing = m.caps.filter { !$0.present }.map(\.name)
+                if !missing.isEmpty {
+                    Text("Unavailable on this camera: " + missing.joined(separator: ", ") + ". The ring light uses its dial.")
+                        .font(.system(size: 10)).foregroundStyle(Theme.secondary)
+                }
+                if m.caps.isEmpty { Text("Plug in the camera to scan it.").font(.system(size: 10)).foregroundStyle(Theme.secondary) }
+            }
+        }
         SectionHeader(title: "Cameras", trailing: "\(m.cameras.count) found")
         ForEach(m.cameras, id: \.id) { c in
             let using = m.fx.source == c.id || (m.fx.source.isEmpty && c.supported)

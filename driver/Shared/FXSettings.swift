@@ -30,11 +30,28 @@ struct FXSettings: Codable, Equatable {
     var skin = "none"
     var hearts = true, thumbs = true, peace = true, rock = true, tears = true
     var debug = false       // draw the face box and the gesture name
+    // Looks: an original character that follows mouth, eyes and brows; try-on; cosmetic skin view
+    var character = "none"  // none, wizard, strongman, techsuit, fox, mechanic, bughero
+    var tone = "none"       // none, porcelain, warm, olive, tan, deep, glow
+    var hair = "none"       // none, buzz, bob, curls, long, afro, mohawk
+    var hairColor = "brown" // black, brown, blonde, auburn, silver, teal, pink
+    var outfit = "none"     // none, suit, hoodie, tee, sweater
+    var skinView = "off"    // off, texture, even (cosmetic only, never a diagnosis)
+    var quality = "best"    // best = 1080p, fast = 720p ("fast send")
 
     static let fixedScenes = ["studio", "grid", "sunset", "office"]
     static let dynamicScenes = ["aurora", "flow", "bokeh", "pulse"]
     static let lights = ["natural", "warm", "cool", "studio", "neon", "sunset", "noir", "vivid"]
     static let skins = ["none", "dog", "cat", "bunny", "shades", "crown"]
+    static let characters = ["none", "wizard", "strongman", "techsuit", "fox", "mechanic", "bughero"]
+    static let tones = ["none", "porcelain", "warm", "olive", "tan", "deep", "glow"]
+    static let hairs = ["none", "buzz", "bob", "curls", "long", "afro", "mohawk"]
+    static let hairColors = ["black", "brown", "blonde", "auburn", "silver", "teal", "pink"]
+    static let outfits = ["none", "suit", "hoodie", "tee", "sweater"]
+    static let skinViews = ["off", "texture", "even"]
+
+    /// True when a look needs the face tracked.
+    var wantsLooks: Bool { character != "none" || tone != "none" || hair != "none" || outfit != "none" || skinView != "off" }
 
     init() {}
 
