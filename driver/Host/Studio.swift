@@ -37,13 +37,15 @@ final class StudioModel: ObservableObject {
     let appBuild = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
     /// What this version brings (from CHANGELOG.md).
     static let whatsNew = [
+        "0.5: CHECK tab: live heuristic score for a generated or swapped face in a call window (never proof; frames stay on this Mac)",
         "0.4: STYLE tab (was FUN + LOOKS): six original characters that follow your mouth, eyes and brows",
         "0.4: Try-on: skin tone, haircut and colour, clothes",
         "0.4: Cosmetic skin view (texture, evenness); not a medical check",
         "0.4: Camera scan shows only the controls your camera has; Fast or Best quality",
         "0.4: Picture badges stay inside the video",
         "Kiyo Pro virtual camera with on-device effects",
-        "Film with any listed camera (APP > Cameras)",
+        "0.4.1: CAMERA tab: pick any camera (USB, built-in, Continuity) to feed Kiyo Pro; TEST and COMPARE panels",
+        "Film with any listed camera (CAMERA > Source)",
         "Backgrounds: blur, scenes, your own file or link",
         "Background gallery: Zoom and Microsoft pictures in one click",
         "Mirror, eye contact, follow me, Screen Coach switches",
@@ -54,6 +56,7 @@ final class StudioModel: ObservableObject {
     ]
     let preview = CamPreview()
     let coach = ScreenCoach()
+    let check = CallCheck()
     private var coachSaved: FXSettings?
     @Published var mediaLink = ""
     @Published var mediaBusy = false
@@ -77,6 +80,7 @@ final class StudioModel: ObservableObject {
                                                           queue: .main) { [weak self] _ in self?.reapply("wake") }
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
         preview.start()
+        check.shared = preview.session
     }
 
     // MARK: camera links
@@ -449,13 +453,14 @@ struct StudioView: View {
 
     var sidebar: some View {
         VStack(spacing: 0) {
-            TabBar(items: ["CAMERA", "EFFECTS", "STYLE", "COACH", "APP"], selection: $m.tab)
+            TabBar(items: ["CAMERA", "EFFECTS", "STYLE", "COACH", "CHECK", "APP"], selection: $m.tab)
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     switch m.tab {
                     case "EFFECTS": effectsTab
                     case "STYLE", "FUN", "LOOKS": styleTab
                     case "COACH": CoachTab(m: m, c: m.coach)
+                    case "CHECK": CheckTab(m: m, c: m.check)
                     case "APP": appTab
                     default: cameraTab
                     }
@@ -469,6 +474,7 @@ struct StudioView: View {
 
     // CAMERA: the real camera's own controls.
     @ViewBuilder var cameraTab: some View {
+        SourcePanel(m: m)
         SectionHeader(title: m.hwCamera, trailing: "FW \(m.firmware)")
         if m.hw.isEmpty {
             Card { Text("Plug in a Razer Kiyo. kiyoctl talks to it directly, even while other apps use it.")
