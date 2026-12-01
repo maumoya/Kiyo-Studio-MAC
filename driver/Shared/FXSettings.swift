@@ -81,3 +81,33 @@ enum SharedMedia {
         return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: g)?.appendingPathComponent("Media", isDirectory: true)
     }
 }
+
+// MARK: raw camera format (shared by the TEST panel and the Kiyo Pro camera)
+
+import AVFoundation
+
+extension AVCaptureDevice {
+    /// The largest uncompressed (YUY2) format that runs at 15 fps or more. Some USB2 webcams send damaged MJPEG at
+    /// 720p, which macOS drops frame by frame (packetDropDataError); their raw formats arrive intact. nil = none.
+    var rawFormat: AVCaptureDevice.Format? {
+        let decoded = "com.apple.cmio.format_extension.decompressed_from_format_type" as CFString
+        return formats.filter { f in
+            CMFormatDescriptionGetExtension(f.formatDescription, extensionKey: decoded) == nil
+                && (f.videoSupportedFrameRateRanges.map(\.maxFrameRate).max() ?? 0) >= 15
+        }.max { a, b in
+            let x = CMVideoFormatDescriptionGetDimensions(a.formatDescription), y = CMVideoFormatDescriptionGetDimensions(b.formatDescription)
+            return Int(x.width) * Int(x.height) < Int(y.width) * Int(y.height)
+        }
+    }
+
+    /// Films in `f` at its top frame rate. Returns true with the device still locked: on macOS the session resets
+    /// the format to its preset at startRunning unless the lock is held, so unlock right after startRunning.
+    func lockFormat(_ f: AVCaptureDevice.Format) -> Bool {
+        guard (try? lockForConfiguration()) != nil else { return false }
+        activeFormat = f
+        if let r = f.videoSupportedFrameRateRanges.max(by: { $0.maxFrameRate < $1.maxFrameRate }) {
+            activeVideoMinFrameDuration = r.minFrameDuration
+        }
+        return true
+    }
+}
