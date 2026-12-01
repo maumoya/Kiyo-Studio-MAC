@@ -7,6 +7,8 @@
 - `kiyoctl info`: model, USB speed, firmware, zoom range in degrees, pan/tilt and Razer-control support, USB 3 tip. `kiyoctl models` lists the known Razer models.
 - `kiyoctl pantilt <pan> <tilt>|center`, `kiyoctl fov wide|medium|narrow` (with degrees, clamped to the camera) and `kiyoctl zoom-preset <1-5> [save]|list`. `save`/`load` now keep pan/tilt and the zoom presets.
 - `kiyoctl razer <setting> <value>`: Kiyo Pro Ultra settings (mirror, 2D/3D noise reduction, metering, EV, ISO, shutter, face focus, tracking, lens correction, `save-to-camera --yes`). It refuses on other models; `--bytes` prints the command without a camera. Never touches firmware.
+- Kiyo Studio: "Zoom presets" menu (recall presets 1–5), Backups list on the APP tab with RESTORE, preview shows resolution and warns on USB 2, and CONTROL THIS ONE picks which Kiyo the sliders drive.
+- Backups: keep the newest 20 by date (was 100 by name).
 
 ## 0.5.0
 - CHECK tab: pick a call window (Zoom, Meet, Teams, FaceTime, a browser) and read a live score, with reasons,

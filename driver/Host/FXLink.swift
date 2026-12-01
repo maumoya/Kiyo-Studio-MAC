@@ -82,10 +82,17 @@ enum Kiyoctl {
         return candidates.compactMap { $0 }.first { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
+    /// Which plugged-in camera the hardware controls drive (a `kiyoctl list` index). Empty = kiyoctl's default.
+    static var device: String {
+        get { UserDefaults.standard.string(forKey: "hwDevice") ?? "" }
+        set { UserDefaults.standard.set(newValue, forKey: "hwDevice") }
+    }
+
     @discardableResult
     static func run(_ args: [String]) -> (code: Int32, out: String) {
         guard let p = path else { return (127, "kiyoctl not found") }
-        let t = Process(); t.executableURL = URL(fileURLWithPath: p); t.arguments = args
+        let pick = device.isEmpty || ["list", "models"].contains(args.first ?? "") ? [] : ["-d", device]
+        let t = Process(); t.executableURL = URL(fileURLWithPath: p); t.arguments = pick + args
         let pipe = Pipe(); t.standardOutput = pipe; t.standardError = pipe
         do { try t.run() } catch { return (127, error.localizedDescription) }
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
@@ -109,15 +116,15 @@ enum Kiyoctl {
     }
 
     /// Cameras that are plugged in, with a note on what kiyoctl can do for each.
-    static func cameras() -> [(name: String, id: String, note: String, supported: Bool)] {
+    static func cameras() -> [(index: String, name: String, id: String, note: String, supported: Bool)] {
         run(["list"]).out.split(separator: "\n").compactMap { line in
             let parts = line.split(separator: " ", omittingEmptySubsequences: true)
             guard parts.count >= 3 else { return nil }
-            let id = String(parts[1]), name = parts[2...].joined(separator: " ")
+            let ix = String(parts[0]), id = String(parts[1]), name = parts[2...].joined(separator: " ")
             if id.hasPrefix("1532:") {
-                return (name, id, "Razer Kiyo family: every control, focus fixes, straight-lens check", true)
+                return (ix, name, id, "Razer Kiyo family: every control, focus fixes, straight-lens check", true)
             }
-            return (name, id, "Other UVC webcam: basic controls may work; Kiyo focus fixes do not apply", false)
+            return (ix, name, id, "Other UVC webcam: basic controls may work; Kiyo focus fixes do not apply", false)
         }
     }
 }
@@ -145,6 +152,7 @@ final class CamPreview: NSObject, ObservableObject {
     let session = AVCaptureSession()
     @Published var running = false
     @Published var deviceName = ""
+    @Published var resolution = ""      // e.g. "1920×1080", from the active format
     private let q = DispatchQueue(label: "studio.preview")
 
     func start() {
@@ -166,7 +174,11 @@ final class CamPreview: NSObject, ObservableObject {
             if self.session.canAddInput(input) { self.session.addInput(input) }
             self.session.commitConfiguration()
             if !self.session.isRunning { self.session.startRunning() }
-            DispatchQueue.main.async { self.running = self.session.isRunning; self.deviceName = dev.localizedName }
+            let d = CMVideoFormatDescriptionGetDimensions(dev.activeFormat.formatDescription)
+            DispatchQueue.main.async {
+                self.running = self.session.isRunning; self.deviceName = dev.localizedName
+                self.resolution = d.width > 0 ? "\(d.width)×\(d.height)" : ""
+            }
         }
     }
 
@@ -215,10 +227,44 @@ enum Profiles {
                 try? fm.copyItem(at: src, to: backups.appendingPathComponent("\(name)-\(stamp)\(ext)"))
             }
         }
-        // Keep the newest 50 backups.
-        let all = ((try? fm.contentsOfDirectory(at: backups, includingPropertiesForKeys: [.creationDateKey])) ?? [])
-            .sorted { $0.lastPathComponent > $1.lastPathComponent }
-        for old in all.dropFirst(100) { try? fm.removeItem(at: old) }
+        // Keep the newest 20 backups (a backup is one .fx.json plus its .kiyoctl), newest by file date.
+        let keep = Set(list().prefix(20).map(\.stamp))
+        let all = (try? fm.contentsOfDirectory(at: backups, includingPropertiesForKeys: nil)) ?? []
+        for f in all where !keep.contains(stampKey(f)) { try? fm.removeItem(at: f) }
+    }
+
+    struct Backup: Hashable { let stamp: String; let profile: String; let date: Date; let fx: URL }
+
+    private static func stampKey(_ f: URL) -> String {
+        let n = f.lastPathComponent
+        for ext in [".fx.json", ".kiyoctl"] where n.hasSuffix(ext) { return String(n.dropLast(ext.count)) }
+        return n
+    }
+
+    /// Saved backups, newest first (by the file's modification date, not its name).
+    static func list() -> [Backup] {
+        let fm = FileManager.default
+        let files = (try? fm.contentsOfDirectory(at: backups, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        return files.filter { $0.lastPathComponent.hasSuffix(".fx.json") }.compactMap { f in
+            let key = stampKey(f)
+            // name-YYYY-MM-DDTHH-MM-SSZ: the profile name is everything before the 20-char stamp.
+            guard key.count > 21 else { return nil }
+            let date = (try? f.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            return Backup(stamp: key, profile: String(key.dropLast(21)), date: date, fx: f)
+        }.sorted { $0.date > $1.date }
+    }
+
+    /// Puts a backup back as its profile (the current version is backed up first) and loads it.
+    static func restore(_ b: Backup) -> FXSettings? {
+        let fm = FileManager.default
+        backup(b.profile)
+        for ext in [".fx.json", ".kiyoctl"] {
+            let src = backups.appendingPathComponent(b.stamp + ext), dst = dir.appendingPathComponent(b.profile + ext)
+            guard fm.fileExists(atPath: src.path) else { continue }
+            try? fm.removeItem(at: dst)
+            try? fm.copyItem(at: src, to: dst)
+        }
+        return load(b.profile)
     }
 
     static func save(_ name: String, fx: FXSettings) {

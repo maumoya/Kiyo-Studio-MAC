@@ -16,7 +16,10 @@ final class StudioModel: ObservableObject {
     @Published var saved = FXSettings()            // what Revert goes back to
     @Published var hw: [String: Kiyoctl.Control] = [:]
     @Published var hwCamera = "No Razer Kiyo found"
-    @Published var cameras: [(name: String, id: String, note: String, supported: Bool)] = []
+    @Published var cameras: [(index: String, name: String, id: String, note: String, supported: Bool)] = []
+    @Published var hwDevice = Kiyoctl.device    // which camera the hardware controls drive ("" = kiyoctl's pick)
+    @Published var backupList: [Profiles.Backup] = []
+    @Published var usb = ""                     // "USB 2 (480 Mb/s)" from kiyoctl info
     @Published var caps: [CamCap] = []          // what the real camera can do (0.4 scan)
     @Published var capsCamera = ""
     @Published var firmware = "n/a"
@@ -126,8 +129,10 @@ final class StudioModel: ObservableObject {
     func refreshHardware() {
         work.async {
             let r = Kiyoctl.show(), cams = Kiyoctl.cameras(), sc = Caps.scan()
+            let usb = Kiyoctl.run(["info"]).out.split(separator: "\n")
+                .first { $0.hasPrefix("usb") }.map { $0.dropFirst(3).trimmingCharacters(in: .whitespaces) } ?? ""
             DispatchQueue.main.async {
-                self.cameras = cams
+                self.cameras = cams; self.usb = usb
                 self.caps = sc.caps; self.capsCamera = sc.camera
                 if let r { self.hw = r.controls; self.hwCamera = r.camera } else { self.hw = [:] }
             }
@@ -287,6 +292,23 @@ final class StudioModel: ObservableObject {
     }
 
     func openBackups() { NSWorkspace.shared.open(Profiles.backups) }
+    func loadBackups() { backupList = Array(Profiles.list().prefix(20)) }
+    func restoreBackup(_ b: Profiles.Backup) {
+        work.async {
+            let f = Profiles.restore(b)
+            DispatchQueue.main.async {
+                if let f { self.fx = f; self.saved = f }
+                self.profile = b.profile
+                self.message = "Restored \(b.profile) from \(b.date.formatted(date: .abbreviated, time: .shortened))"
+                self.loadBackups(); self.refreshHardware()
+            }
+        }
+    }
+    /// Point the hardware controls at one plugged-in camera (kiyoctl -d), then re-read its controls.
+    func driveHardware(_ index: String) {
+        Kiyoctl.device = index; hwDevice = index
+        refreshHardware()
+    }
 
     // MARK: app
 
@@ -401,7 +423,9 @@ struct StudioView: View {
                     if preview.running { liveTag }
                     hudLabel(preview.running ? preview.deviceName.uppercased() : "NO SIGNAL")
                     Spacer()
+                    if preview.running, !preview.resolution.isEmpty { hudLabel(preview.resolution) }
                     if let fps = m.live["fps"] as? Double { hudLabel(String(format: "%.0f FPS", fps)) }
+                    if m.usb.hasPrefix("USB 2") { hudLabel("USB 2: USE A USB 3 PORT FOR 60 FPS").help("Plugged in at \(m.usb). A USB 3 port gives the camera room for full speed.") }
                     if let faces = m.live["faces"] as? Int { hudLabel("\(faces) FACE\(faces == 1 ? "" : "S")") }
                     if let g = m.live["gesture"] as? String, !g.isEmpty { effectChip("GESTURE: \(g.uppercased())") }
                     if (m.live["crying"] as? Bool) == true { effectChip("POUT 😢") }
@@ -712,6 +736,24 @@ struct StudioView: View {
                 }
             }
         }
+        SectionHeader(title: "Backups", trailing: "last \(m.backupList.count)")
+        Card {
+            VStack(alignment: .leading, spacing: 6) {
+                if m.backupList.isEmpty {
+                    Text("Every SAVE keeps the old version here (newest 20).").font(.system(size: 10)).foregroundStyle(Theme.secondary)
+                }
+                ForEach(m.backupList, id: \.self) { b in
+                    HStack {
+                        Text(b.profile).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.text)
+                        Text(b.date.formatted(date: .abbreviated, time: .shortened))
+                            .font(.system(size: 10, design: .monospaced)).foregroundStyle(Theme.secondary)
+                        Spacer()
+                        Button("RESTORE") { m.restoreBackup(b) }.buttonStyle(OutlineButtonStyle(color: Theme.secondary))
+                            .help("Puts this version back as \(b.profile) and applies it (the current one is backed up first)")
+                    }
+                }
+            }
+        }.onAppear { m.loadBackups() }
         SectionHeader(title: "Version")
         Card { VersionPanel(m: m) }
         SectionHeader(title: "Camera can do", trailing: m.capsCamera)
@@ -742,7 +784,7 @@ struct StudioView: View {
             }
         }
         SectionHeader(title: "Cameras", trailing: "\(m.cameras.count) found")
-        ForEach(m.cameras, id: \.id) { c in
+        ForEach(m.cameras, id: \.index) { c in
             let using = m.fx.source == c.id || (m.fx.source.isEmpty && c.supported)
             Button { m.fx.source = c.supported ? "" : c.id } label: {
                 Card(active: using) {
@@ -754,7 +796,18 @@ struct StudioView: View {
                                 .font(.system(size: 9, weight: .bold, design: .monospaced))
                                 .foregroundStyle(using ? Theme.neon : Theme.secondary)
                         }
-                        Text(c.id).font(.system(size: 9, design: .monospaced)).foregroundStyle(Theme.secondary)
+                        HStack {
+                            Text(c.id).font(.system(size: 9, design: .monospaced)).foregroundStyle(Theme.secondary)
+                            Spacer()
+                            if c.supported {
+                                let drives = m.hwDevice == c.index || (m.hwDevice.isEmpty && c.index == m.cameras.first { $0.supported }?.index)
+                                Button(drives ? "CONTROLS: THIS ONE" : "CONTROL THIS ONE") { m.driveHardware(c.index) }
+                                    .buttonStyle(.plain)
+                                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(drives ? Theme.neon : Theme.secondary)
+                                    .help("The CAMERA tab sliders, presets and re-apply drive this camera")
+                            }
+                        }
                         Text(c.note).font(.system(size: 10)).foregroundStyle(c.supported ? Theme.neon : Theme.secondary)
                     }
                 }.contentShape(Rectangle())
