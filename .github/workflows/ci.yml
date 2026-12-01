@@ -32,6 +32,10 @@ jobs:
           v="$(./kiyoctl --version)"
           grep -q "^## ${v}$" CHANGELOG.md
           ./kiyoctl --help | grep -q "kiyoctl list"
+          ./kiyoctl models | grep -q "0e08.*Pro Ultra"
+          ./kiyoctl razer --bytes mirror on | grep -q "c0 0e 03 01"
+          ./kiyoctl razer --bytes shutter 33333 | grep -q "c0 09 05 00 00 82 35"
+          ! ./kiyoctl razer --bytes iso 123 >/dev/null 2>&1
           sh -n test.sh
           sh test-guard.sh
           sh check-no-network.sh

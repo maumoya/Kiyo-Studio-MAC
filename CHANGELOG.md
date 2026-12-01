@@ -4,6 +4,9 @@
 - Kiyo Studio checks GitHub once a day for a newer release and shows a banner (GET IT / LATER). Off switch on the APP tab: "Check for updates daily".
 - `scripts/install.sh`: one-line install or update of kiyoctl. It checks the zip's SHA-256 against the release's signed SLSA provenance before it builds; `--check` only reports.
 - docs/PARITY-kiyo-control.md: option-by-option gap table against f0ns/kiyo-control.
+- `kiyoctl info`: model, USB speed, firmware, zoom range in degrees, pan/tilt and Razer-control support, USB 3 tip. `kiyoctl models` lists the known Razer models.
+- `kiyoctl pantilt <pan> <tilt>|center`, `kiyoctl fov wide|medium|narrow` (with degrees, clamped to the camera) and `kiyoctl zoom-preset <1-5> [save]|list`. `save`/`load` now keep pan/tilt and the zoom presets.
+- `kiyoctl razer <setting> <value>`: Kiyo Pro Ultra settings (mirror, 2D/3D noise reduction, metering, EV, ISO, shutter, face focus, tracking, lens correction, `save-to-camera --yes`). It refuses on other models; `--bytes` prints the command without a camera. Never touches firmware.
 
 ## 0.5.0
 - CHECK tab: pick a call window (Zoom, Meet, Teams, FaceTime, a browser) and read a live score, with reasons,

@@ -26,28 +26,28 @@ are gated to 0E08 and a 0E03 run proves the gate refuses them.
 | # | Option (kiyo-control) | Us before | Us after | Where |
 |---|---|---|---|---|
 | 1 | Zoom slider | ✅ | ✅ | `kiyoctl set zoom-abs`, CAMERA tab |
-| 2 | Pan / tilt | ❌ | 🔨 | PR B: `kiyoctl pan/tilt` |
-| 3 | 5 zoom presets per profile | ❌ | 🔨 | PR B: `kiyoctl preset 1-5` |
+| 2 | Pan / tilt | ❌ | ✅ | `kiyoctl pantilt <pan> <tilt>` / `center`, saved by `save` |
+| 3 | 5 zoom presets per profile | ❌ | ✅ | `kiyoctl zoom-preset 1-5 [save]`, kept in the profile |
 | 4 | Presets in the menu bar | ❌ | 🔨 | PR C |
-| 5 | FOV presets Wide / Medium / Narrow with degrees | ❌ | 🔨 | PR B: `kiyoctl fov` |
+| 5 | FOV presets Wide / Medium / Narrow with degrees | ❌ | ✅ | `kiyoctl fov wide\|medium\|narrow` (clamps to the model's zoom range) |
 | 6 | Auto focus on/off, manual focus | ✅ | ✅ | `auto-focus`, `focus-abs` |
-| 7 | AF mode Standard / Face (Pro Ultra) | ❌ | 🔨 | PR B (XU, 0E08 only) |
+| 7 | AF mode Standard / Face (Pro Ultra) | ❌ | ✅ | `kiyoctl razer face-focus` (0E08 only)¹ |
 | 8 | Auto exposure, exposure time | ✅ | ✅ | `auto-exposure-mode`, `exposure-time-abs` |
 | 9 | Gain | ✅ | ✅ | `gain` |
-| 10 | ISO 100–6400 (Pro Ultra) | ❌ | 🔨 | PR B (XU) |
-| 11 | Shutter 1/2000–1/10 s (Pro Ultra) | ❌ | 🔨 | PR B (XU) |
-| 12 | Metering average / center / face (Pro Ultra) | ❌ | 🔨 | PR B (XU) |
-| 13 | Exposure compensation −3…+3 EV (Pro Ultra) | ❌ | 🔨 | PR B (XU) |
+| 10 | ISO 100–6400 (Pro Ultra) | ❌ | ✅ | `kiyoctl razer iso` (0E08 only)¹ |
+| 11 | Shutter 1/2000–1/10 s (Pro Ultra) | ❌ | ✅ | `kiyoctl razer shutter` (0E08 only)¹ |
+| 12 | Metering average / center / face (Pro Ultra) | ❌ | ✅ | `kiyoctl razer metering` (0E08 only)¹ |
+| 13 | Exposure compensation −3…+3 EV (Pro Ultra) | ❌ | ✅ | `kiyoctl razer ev` (0E08 only)¹ |
 | 14 | White balance auto / temperature | ✅ | ✅ | `auto-white-balance-temp`, `white-balance-temp` |
 | 15 | Brightness, contrast, saturation, sharpness | ✅ | ✅ | PU controls |
 | 16 | Anti-flicker 50/60 Hz | ✅ | ✅ | `power-line-frequency` |
 | 17 | Backlight compensation / HDR | ✅ | ✅ | `backlight-compensation` |
-| 18 | Face tracking responsive / smooth (Pro Ultra) | ❌ | 🔨 | PR B (XU) |
-| 19 | Lighting: stylized (Pro Ultra) | ❌ | 🔨 | PR B (XU) |
-| 20 | Mirror in camera (Pro Ultra) | ❌ (app mirror only) | 🔨 | PR B (XU) |
-| 21 | 2D / 3D noise reduction (Pro Ultra) | ❌ | 🔨 | PR B (XU) |
-| 22 | Lens distortion correction (Pro Ultra) | ❌ | 🔨 | PR B (XU, after stream restart) |
-| 23 | SAVE settings into camera memory (Pro Ultra) | ❌ | 🔨 | PR B (XU) |
+| 18 | Face tracking responsive / smooth (Pro Ultra) | ❌ | ✅ | `kiyoctl razer tracking` (0E08 only)¹ |
+| 19 | Lighting: stylized (Pro Ultra) | ❌ | 🔨 | Byte layout not confirmed by any source yet; not sent until it is |
+| 20 | Mirror in camera (Pro Ultra) | ❌ (app mirror only) | ✅ | `kiyoctl razer mirror` (0E08 only)¹ |
+| 21 | 2D / 3D noise reduction (Pro Ultra) | ❌ | ✅ | `kiyoctl razer denoise-2d` / `denoise-3d` (0E08 only)¹ |
+| 22 | Lens distortion correction (Pro Ultra) | ❌ | ✅ | `kiyoctl razer lens-correction` (0E08 only, after stream restart)¹ |
+| 23 | SAVE settings into camera memory (Pro Ultra) | ❌ | ✅ | `kiyoctl razer save-to-camera --yes` (0E08 only)¹ |
 | 24 | Profiles: save / revert / reset | ✅ | ✅ | `save`, `load`, `reset`, CAMERA tab |
 | 25 | Backups: last 20, restore one | ❌ (folder only) | 🔨 | PR D |
 | 26 | Re-apply on plug-in | ✅ | ✅ | `kiyoctl watch`, app re-apply |
@@ -56,11 +56,14 @@ are gated to 0E08 and a 0E03 run proves the gate refuses them.
 | 29 | Launch at login | ✅ | ✅ | APP tab (SMAppService) |
 | 30 | Preview with resolution + fps readout, USB 3 hint | ❌ | 🔨 | PR D |
 | 31 | Firmware version readout | ✅ | ✅ | APP tab "FW" |
-| 32 | Device info (model, USB speed, firmware) | ❌ | 🔨 | PR B: `kiyoctl info` |
-| 33 | Model table, per-model feature gating | ❌ | 🔨 | PR B |
+| 32 | Device info (model, USB speed, firmware) | ❌ | ✅ | `kiyoctl info` (also zoom range in degrees, USB 3 tip) |
+| 33 | Model table, per-model feature gating | ❌ | ✅ | `kiyoctl models`; `razer` refuses on non-0E08 cameras |
 | 34 | Pick between two Kiyos | ✅ (CLI `-d`) | 🔨 app | PR D |
 | 35 | Daily update check, off switch, banner | ❌ (manual button) | ✅ | PR A: `driver/Host/Updates.swift` |
 | 36 | One-line install / update | ❌ | ✅ | PR A: `scripts/install.sh` |
 | 37 | Donate button | — | ➖ | Not a camera option; out of scope |
 
-Count: we had **14 of 36** options before this work (row 37 dropped).
+Count: we had **14 of 36** options before this work (row 37 dropped); **30 of 36** after PR A and PR B.
+
+¹ Pro Ultra extension-unit command. The bytes are checked offline with `kiyoctl razer --bytes …`
+(no camera needed); there is no Pro Ultra here to test them live. On the 0E03 the command refuses.
