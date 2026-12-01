@@ -323,3 +323,56 @@ func effectChip(_ text: String) -> some View {
         .background(Theme.canvas.opacity(0.8))
         .overlay(AngularShape(cut: 4).stroke(Theme.neon.opacity(0.6)))
 }
+
+/// Sub-tabs inside a main tab: swap left and right (‹ ›, the chips, or the arrow keys) instead of scrolling down.
+struct SubTabBar: View {
+    let items: [String]
+    @Binding var selection: String
+
+    private func step(_ d: Int) {
+        guard let i = items.firstIndex(of: selection) ?? items.indices.first else { return }
+        selection = items[(i + d + items.count) % items.count]
+    }
+
+    private func arrow(_ name: String, _ d: Int) -> some View {
+        Button { step(d) } label: {
+            Image(systemName: name).font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.secondary)
+                .frame(width: 18, height: 26).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+
+    var body: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 4) {
+                arrow("chevron.left", -1).keyboardShortcut(.leftArrow, modifiers: [.command])
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(items, id: \.self) { item in
+                                let on = selection == item
+                                Button { selection = item } label: {
+                                    Text(item).font(.system(size: 10, weight: .bold)).tracking(1)
+                                        .lineLimit(1).fixedSize()
+                                        .padding(.horizontal, 10).padding(.vertical, 7)
+                                        .frame(minWidth: 62)
+                                        .foregroundStyle(on ? Theme.neon : Theme.secondary)
+                                        .background(AngularShape(cut: 5).fill(Theme.raised))
+                                        .overlay(AngularShape(cut: 5).stroke(on ? Theme.neon : Theme.border, lineWidth: on ? 1.5 : 1))
+                                        .shadow(color: on ? Theme.neon.opacity(0.25) : .clear, radius: 6)
+                                }.buttonStyle(.plain).id(item)
+                                .accessibilityAddTraits(on ? .isSelected : [])
+                            }
+                        }.padding(.vertical, 2)
+                    }
+                    .onChange(of: selection) { s in withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(s, anchor: .center) } }
+                }
+                arrow("chevron.right", 1).keyboardShortcut(.rightArrow, modifiers: [.command])
+            }
+            HStack(spacing: 4) {
+                ForEach(items, id: \.self) { item in
+                    Rectangle().fill(selection == item ? Theme.neon : Theme.border).frame(width: 5, height: 5)
+                }
+            }
+        }
+    }
+}
