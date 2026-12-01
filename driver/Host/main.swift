@@ -33,7 +33,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate, OSSyste
         if let i = args.firstIndex(of: "--compare"), i + 1 < args.count {
             // Headless: test every camera for a few seconds and write the numbers as JSON (no frames kept).
             let secs = args.firstIndex(of: "--seconds").flatMap { $0 + 1 < args.count ? Double(args[$0 + 1]) : nil } ?? 5
-            HeadlessCompare.run(to: args[i + 1], seconds: secs)
+            HeadlessCompare.run(to: args[i + 1], seconds: secs, kiyoPro: args.contains("--kiyo-pro"))
             return
         }
         model = StudioModel()

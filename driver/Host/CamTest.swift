@@ -132,7 +132,11 @@ final class CameraTester: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
     private var busy = false
     private var bits = [UInt64](repeating: 0, count: 1 << 18)   // one bit per 24-bit colour
 
-    func start(_ dev: AVCaptureDevice, small: Bool = false) {
+    /// Cameras that sent no frame in their default format this run: later tests open them raw right away.
+    static var needsRaw = Set<String>()
+
+    func start(_ dev: AVCaptureDevice, raw wantRaw: Bool = false) {
+        let raw = wantRaw || Self.needsRaw.contains(dev.uniqueID)
         capQ.async {
             if self.session.isRunning { self.session.stopRunning() }
             self.session.beginConfiguration()
@@ -145,11 +149,10 @@ final class CameraTester: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
                 return
             }
             self.session.addInput(input)
-            if small, let f = dev.formats.first(where: {
-                let d = CMVideoFormatDescriptionGetDimensions($0.formatDescription)
-                return d.width == 640 && d.height == 480 }), (try? dev.lockForConfiguration()) != nil {
-                // Low-bandwidth retry: some USB2 cameras send only damaged 720p frames on a busy hub.
-                dev.activeFormat = f; dev.unlockForConfiguration()
+            var locked = false
+            if raw, let f = dev.rawFormat {
+                // Retry for cameras whose MJPEG frames all arrive damaged: their raw (YUY2) frames do not.
+                locked = dev.lockFormat(f)
             } else {
                 self.session.sessionPreset = self.session.canSetSessionPreset(.hd1920x1080) ? .hd1920x1080 : .high
             }
@@ -168,6 +171,7 @@ final class CameraTester: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
             b.pixelFormat = CamList.fourCC(CMFormatDescriptionGetMediaSubType(dev.activeFormat.formatDescription))
             self.base = b
             self.session.startRunning()
+            if locked { dev.unlockForConfiguration() }
             // The camera's native format is only final once it runs.
             self.base.pixelFormat = CamList.fourCC(CMFormatDescriptionGetMediaSubType(dev.activeFormat.formatDescription))
             let ok = self.session.isRunning
@@ -175,7 +179,7 @@ final class CameraTester: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
                 self.running = ok; self.deviceID = dev.uniqueID; self.metrics = nil; self.stalled = false
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
                     guard self.running && self.deviceID == dev.uniqueID && self.metrics == nil else { return }
-                    if small { self.stalled = true } else { self.start(dev, small: true) }
+                    if raw || dev.rawFormat == nil { self.stalled = true } else { Self.needsRaw.insert(dev.uniqueID); self.start(dev, raw: true) }
                 }
             }
         }
@@ -514,15 +518,17 @@ struct CompareTable: View {
     }
 }
 
-// MARK: headless compare (`KiyoDriver --compare out.json`): numbers only, no frames
+// MARK: headless compare (`KiyoDriver --compare out.json [--kiyo-pro]`): numbers only, no frames.
+// --kiyo-pro tests only the Kiyo Pro camera itself, as a client would see it (to measure the camera extension).
 
 enum HeadlessCompare {
     static var runner: CompareRunner?
-    static func run(to path: String, seconds: Double) {
+    static func run(to path: String, seconds: Double, kiyoPro: Bool = false) {
         let go = {
             DispatchQueue.main.async {
                 let r = CompareRunner(); runner = r
-                r.run(CamList.physical(), seconds: seconds) { res in
+                let devs = kiyoPro ? [AVCaptureDevice(uniqueID: kiyoDeviceUID)].compactMap { $0 } : CamList.physical()
+                r.run(devs, seconds: seconds) { res in
                     let e = JSONEncoder(); e.outputFormatting = [.prettyPrinted, .sortedKeys]
                     try? e.encode(res).write(to: URL(fileURLWithPath: path))
                     NSApp.terminate(nil)
