@@ -72,6 +72,7 @@ final class FXEngine {
         let r = VNDetectHumanHandPoseRequest(); r.maximumHandCount = 2; return r
     }()
     private var visionFrames = 0
+    private var imageHeight: CGFloat = 1080
     private var streak: [String: Int] = [:]
     private var cooldown: [String: Date] = [:]
     private var droopBase: CGFloat?
@@ -91,16 +92,30 @@ final class FXEngine {
     private var lastRender = Date()
     private var fps: Double = 0
     private var frameNo = 0
+    // Style extras
+    private var shakeUntil = Date.distantPast
+    private var lastNudge = 0.0
+    private var waveTrail: [(x: CGFloat, t: Date)] = []
+    private var handsApart = false
+    private var skinScores: [String: Double] = [:]
+    private let measure = CIContext(options: [.cacheIntermediates: false])
 
     init() {
         if let saved = UserDefaults.standard.string(forKey: "fx") { settings = FXSettings.decode(saved) }
+        lastNudge = settings.nudgeAt
     }
 
     // MARK: settings and status (called from the camera property queue)
 
     func update(json: String) {
         let s = FXSettings.decode(json)
-        lock.lock(); let old = (settings.source, settings.quality); settings = s; lock.unlock()
+        lock.lock(); let old = (settings.source, settings.quality); settings = s
+        // A nudge sent in the last 2 s shakes the picture (an old one from a saved profile never does).
+        if s.nudgeAt != lastNudge {
+            lastNudge = s.nudgeAt
+            if abs(Date().timeIntervalSince1970 - s.nudgeAt) < 2 { shakeUntil = Date().addingTimeInterval(0.8) }
+        }
+        lock.unlock()
         UserDefaults.standard.set(s.json, forKey: "fx")
         if s.source != old.0 || s.quality != old.1 { onSource?(s.source, s.quality) }
     }
@@ -117,7 +132,8 @@ final class FXEngine {
         let d: [String: Any] = ["fps": (fps * 10).rounded() / 10, "faces": faces.count,
                                 "gesture": lastGesture, "crying": !crying.isEmpty,
                                 "segmentation": mask != nil, "framing": crop != nil, "version": 1,
-                                "build": Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"]
+                                "build": Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?",
+                                "skin": skinScores, "shaking": Date() < shakeUntil]
         return (try? JSONSerialization.data(withJSONObject: d)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
     }
 
@@ -135,7 +151,8 @@ final class FXEngine {
 
         let needMask = s.bg != "none" || s.light == "neon" || s.outfit != "none"
         let needFace = s.frame || s.eyes || s.skin != "none" || s.tears || s.light == "studio" || s.debug || s.wantsLooks
-        let needHands = s.hearts || s.thumbs || s.peace || s.rock
+            || s.skinMetrics
+        let needHands = s.hearts || s.thumbs || s.peace || s.rock || s.wave || s.clap || s.confetti
         if !needMask { lock.lock(); mask = nil; lock.unlock() }
         if !needFace { lock.lock(); faces = []; lock.unlock() }
         if needMask || needFace || needHands { analyse(pb, ext: ext, mask: needMask, face: needFace, hands: needHands, s: s) }
@@ -145,6 +162,8 @@ final class FXEngine {
         events.removeAll()
         lock.unlock()
 
+        if s.skinMetrics, let f = fs.first, frameNo % 15 == 0 { measureSkin(img, f) }
+        else if !s.skinMetrics, !skinScores.isEmpty { lock.lock(); skinScores = [:]; lock.unlock() }
         var out = img
         if s.eyes, !fs.isEmpty { out = eyeContact(out, fs, strength: CGFloat(s.eyeStrength)) }
         if s.bg != "none", let m = m { out = background(out, mask: m, s: s, ext: ext) }
@@ -163,6 +182,8 @@ final class FXEngine {
         if s.sharpen > 0.01 {
             out = out.applyingFilter("CISharpenLuminance", parameters: [kCIInputSharpnessKey: s.sharpen])
         }
+        if s.overlay != "none" { out = overlay(s.overlay, ext: ext).composited(over: out) }
+        out = shake(out, ext: ext, now: now)
         return out.cropped(to: ext)
     }
 
@@ -212,13 +233,15 @@ final class FXEngine {
             var gestureName: String?
             if doHands {
                 let hands = (handReq.results ?? []).compactMap { Hand($0, size: size) }
-                for (g, at) in gestures(hands, s) {
+                imageHeight = size.height
+                for (g, at) in gestures(hands, s, faceTop: newFaces.first?.box.maxY) {
                     gestureName = g
                     let n = (streak[g] ?? 0) + 1
                     streak[g] = n
                     if n >= 2 { newEvents.append((g, at)) }
                 }
                 for k in streak.keys where !(gestureName.map { $0 == k } ?? false) { streak[k] = 0 }
+                for (g, at) in motions(hands, s) { gestureName = g; newEvents.append((g, at)) }
             }
             var newCry: [Int] = []
             if s.tears, let f = newFaces.first, isPouting(f) { newCry = [0] }
@@ -279,13 +302,18 @@ final class FXEngine {
             guard let t = j[tip], let p = j[pip], let w = j[.wrist] else { return false }
             return dist(t, w) > dist(p, w) * 1.15
         }
+        /// All four fingers straight: an open palm.
+        var open: Bool {
+            extended(.indexTip, .indexPIP) && extended(.middleTip, .middlePIP)
+                && extended(.ringTip, .ringPIP) && extended(.littleTip, .littlePIP)
+        }
         func curled(_ tip: VNHumanHandPoseObservation.JointName, _ pip: VNHumanHandPoseObservation.JointName) -> Bool {
             guard let t = j[tip], let p = j[pip], let w = j[.wrist] else { return false }
             return dist(t, w) < dist(p, w) * 1.05
         }
     }
 
-    private func gestures(_ hands: [Hand], _ s: FXSettings) -> [(String, CGPoint)] {
+    private func gestures(_ hands: [Hand], _ s: FXSettings, faceTop: CGFloat?) -> [(String, CGPoint)] {
         var out: [(String, CGPoint)] = []
         if s.hearts, hands.count == 2 {
             let a = hands[0], b = hands[1]
@@ -295,6 +323,12 @@ final class FXEngine {
                     out.append(("heart", centroid([ai, bi, at, bt])))
                 }
             }
+        }
+        // Confetti: both hands open and raised high.
+        if s.confetti, hands.count == 2, hands.allSatisfy({ $0.open }),
+           let a = hands[0].j[.wrist], let b = hands[1].j[.wrist],
+           min(a.y, b.y) > (faceTop ?? imageHeight * 0.6) {
+            out.append(("confetti", mid(a, b)))
         }
         for h in hands {
             guard let w = h.j[.wrist] else { continue }
@@ -902,6 +936,11 @@ final class FXEngine {
                 c.addCurve(to: CGPoint(x: 40, y: 118), control1: CGPoint(x: 70, y: 4), control2: CGPoint(x: 110, y: 30)); c.fillPath()
                 c.setFillColor(rgb(1, 1, 1, 0.8)); c.fillEllipse(in: CGRect(x: 22, y: 30, width: 14, height: 22))
             }
+        case _ where name.hasPrefix("confetti-"):
+            let palette: [CGColor] = [rgb(0.27, 0.84, 0.17), rgb(1, 0.27, 0.33), rgb(1, 0.8, 0.1),
+                                      rgb(0.2, 0.6, 1), rgb(0.9, 0.3, 0.9), rgb(1, 1, 1)]
+            let k = Int(name.dropFirst(9)) ?? 0
+            s = draw(40, 20) { c in c.setFillColor(palette[k % palette.count]); c.fill(CGRect(x: 0, y: 0, width: 40, height: 20)) }
         default: // emoji
             s = emoji(name)
         }
@@ -1044,10 +1083,12 @@ final class FXEngine {
     // MARK: reactions
 
     private let reaction: [String: [String]] = ["heart": ["❤️", "💖", "💕"], "thumbs": ["👍", "🎉"],
-                                                "peace": ["✌️", "✨"], "rock": ["🤘", "🔥"]]
+                                                "peace": ["✌️", "✨"], "rock": ["🤘", "🔥"],
+                                                "wave": ["👋", "👋", "✨"], "clap": ["👏", "👏", "✨"]]
 
     private func spawn(_ name: String, at p: CGPoint, ext: CGRect) {
         let now = Date()
+        if name == "confetti" { confettiBurst(ext: ext, now: now); return }
         let burst = name != "heart"
         if burst, let c = cooldown[name], now < c { return }
         let list = reaction[name] ?? ["✨"]
@@ -1137,5 +1178,165 @@ final class FXEngine {
         let k = ext.width / c.width
         return img.cropped(to: c)
             .transformed(by: CGAffineTransform(translationX: -c.minX, y: -c.minY).concatenating(CGAffineTransform(scaleX: k, y: k)))
+    }
+}
+
+// MARK: style extras: nudge, frames, motion gestures, skin metrics
+
+extension FXEngine {
+    /// Wave (an open hand swung side to side) and clap (two hands meeting after being apart).
+    fileprivate func motions(_ hands: [Hand], _ s: FXSettings) -> [(String, CGPoint)] {
+        var out: [(String, CGPoint)] = []
+        let now = Date()
+        if s.wave, hands.count == 1, let h = hands.first, h.open, let w = h.j[.wrist] {
+            waveTrail.append((w.x, now))
+            waveTrail.removeAll { now.timeIntervalSince($0.t) > 1.6 }
+            // Count direction changes that each travel at least half a hand.
+            var turns = 0, dir: CGFloat = 0, anchor = waveTrail.first?.x ?? w.x
+            for p in waveTrail.dropFirst() {
+                let d = p.x - anchor
+                guard abs(d) > h.size * 0.5 else { continue }
+                if dir != 0, d.sign != dir.sign { turns += 1 }
+                dir = d; anchor = p.x
+            }
+            if turns >= 2 { out.append(("wave", h.j[.middleTip] ?? w)); waveTrail.removeAll() }
+        } else if !waveTrail.isEmpty, now.timeIntervalSince(waveTrail.last!.t) > 0.6 {
+            waveTrail.removeAll()
+        }
+        if s.clap, hands.count == 2, let a = hands[0].j[.middleMCP], let b = hands[1].j[.middleMCP] {
+            let k = (hands[0].size + hands[1].size) / 2, d = dist(a, b)
+            if d > k * 2.2 { handsApart = true }
+            else if handsApart, d < k * 0.9 { handsApart = false; out.append(("clap", mid(a, b))) }
+        } else { handsApart = false }
+        return out
+    }
+
+    fileprivate func confettiBurst(ext: CGRect, now: Date) {
+        if let c = cooldown["confetti"], now < c { return }
+        for i in 0..<70 {
+            particles.append(Particle(sprite: "confetti-\(i % 6)",
+                                      p: CGPoint(x: CGFloat.random(in: ext.minX...ext.maxX), y: ext.maxY + CGFloat.random(in: 0...160)),
+                                      v: CGPoint(x: CGFloat.random(in: -60...60), y: CGFloat.random(in: -220 ... -60)),
+                                      size: CGFloat.random(in: 18...34), rot: CGFloat.random(in: 0...6.28),
+                                      spin: CGFloat.random(in: -6...6), life: 0, maxLife: CGFloat.random(in: 2.4...3.4), gravity: -120))
+        }
+        cooldown["confetti"] = now.addingTimeInterval(2.5)
+        if particles.count > 160 { particles.removeFirst(particles.count - 160) }
+    }
+
+    /// Nudge: a short, fading shake of the whole picture (zoomed a little so no edge shows).
+    fileprivate func shake(_ img: CIImage, ext: CGRect, now: Date) -> CIImage {
+        let left = shakeUntil.timeIntervalSince(now)
+        guard left > 0 else { return img }
+        let t = CGFloat(0.8 - left), fade = CGFloat(left / 0.8)
+        let amp = ext.width * 0.022 * fade
+        let dx = amp * sin(t * 70), dy = amp * 0.6 * sin(t * 53 + 1)
+        let z: CGFloat = 1.06
+        let zoom = CGAffineTransform(translationX: -ext.midX, y: -ext.midY).concatenating(CGAffineTransform(scaleX: z, y: z))
+            .concatenating(CGAffineTransform(translationX: ext.midX + dx, y: ext.midY + dy))
+        return img.transformed(by: zoom).cropped(to: ext)
+    }
+
+    /// Frame overlays, drawn once per size and kept.
+    fileprivate func overlay(_ name: String, ext: CGRect) -> CIImage {
+        let key = "overlay-\(name)-\(Int(ext.width))x\(Int(ext.height))"
+        if let o = scenes[key] { return o }
+        let w = Int(ext.width), h = Int(ext.height), W = CGFloat(w), H = CGFloat(h)
+        let u = min(W, H) / 100
+        let img = draw(w, h) { c in
+            let full = CGRect(x: 0, y: 0, width: W, height: H)
+            switch name {
+            case "neon":
+                c.setShadow(offset: .zero, blur: u * 3, color: rgb(0.27, 0.84, 0.17, 1))
+                c.setStrokeColor(rgb(0.27, 0.84, 0.17)); c.setLineWidth(u * 1.4)
+                c.addPath(CGPath(roundedRect: full.insetBy(dx: u * 3, dy: u * 3), cornerWidth: u * 4, cornerHeight: u * 4, transform: nil))
+                c.strokePath()
+                c.setStrokeColor(rgb(0.64, 1, 0.58, 0.9)); c.setLineWidth(u * 0.4)
+                c.addPath(CGPath(roundedRect: full.insetBy(dx: u * 3, dy: u * 3), cornerWidth: u * 4, cornerHeight: u * 4, transform: nil))
+                c.strokePath()
+            case "film":
+                let bar = u * 9
+                c.setFillColor(rgb(0.04, 0.04, 0.04)); c.fill(CGRect(x: 0, y: 0, width: W, height: bar)); c.fill(CGRect(x: 0, y: H - bar, width: W, height: bar))
+                c.setFillColor(rgb(0.93, 0.9, 0.82))
+                var x = u * 2
+                while x < W {
+                    for y in [bar * 0.3, H - bar * 0.7] {
+                        c.addPath(CGPath(roundedRect: CGRect(x: x, y: y, width: u * 3, height: bar * 0.4), cornerWidth: u * 0.6, cornerHeight: u * 0.6, transform: nil))
+                    }
+                    x += u * 6
+                }
+                c.fillPath()
+            case "polaroid":
+                c.setFillColor(rgb(0.97, 0.96, 0.93))
+                c.addRect(full); c.addRect(CGRect(x: u * 5, y: u * 16, width: W - u * 10, height: H - u * 21))
+                c.fillPath(using: .evenOdd)
+            case "gold":
+                c.saveGState()
+                c.addRect(full); c.addRect(full.insetBy(dx: u * 4, dy: u * 4)); c.clip(using: .evenOdd)
+                gradient(c, [rgb(0.55, 0.4, 0.1), rgb(1, 0.86, 0.45), rgb(0.6, 0.44, 0.12), rgb(0.95, 0.8, 0.4)],
+                         from: .zero, to: CGPoint(x: W, y: H))
+                c.restoreGState()
+                c.setStrokeColor(rgb(1, 0.9, 0.6, 0.8)); c.setLineWidth(u * 0.3); c.stroke(full.insetBy(dx: u * 5.2, dy: u * 5.2))
+            case "hearts":
+                let font = CTFontCreateWithName("AppleColorEmoji" as CFString, u * 7, nil)
+                var r = Seeded(7)
+                func heart(_ p: CGPoint) {
+                    let line = CTLineCreateWithAttributedString(NSAttributedString(string: ["💖", "💕", "❤️", "💗"][Int(r.next() * 4) % 4],
+                        attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font]))
+                    c.textPosition = CGPoint(x: p.x - u * 3.5, y: p.y - u * 3); CTLineDraw(line, c)
+                }
+                var x = u * 2
+                while x < W { heart(CGPoint(x: x, y: u * 4)); heart(CGPoint(x: x + u * 4, y: H - u * 4)); x += u * 9 }
+                var y = u * 12
+                while y < H - u * 8 { heart(CGPoint(x: u * 4, y: y)); heart(CGPoint(x: W - u * 4, y: y + u * 4)); y += u * 9 }
+            default: break
+            }
+        }
+        scenes[key] = img
+        return img
+    }
+
+    /// Cosmetic skin estimates, 0 to 100, from the camera picture: fine texture on the cheeks, lines on the
+    /// forehead and beside the eyes, red spots on the cheeks, and a rough "look age" from those. Light, focus and
+    /// make-up all change them. Never a diagnosis; the numbers stay in memory and go only to Kiyo Studio.
+    fileprivate func measureSkin(_ img: CIImage, _ f: FaceInfo) {
+        let ext = img.extent
+        let r = f.unit * 0.28
+        func box(_ u: CGFloat, _ v: CGFloat, _ s: CGFloat = 1) -> CGRect {
+            let p = f.at(u, v); return CGRect(x: p.x - r * s, y: p.y - r * s * 0.7, width: r * 2 * s, height: r * 1.4 * s).intersection(ext)
+        }
+        let cheeks = [box(-0.55, -0.75), box(0.55, -0.75)]
+        let lines = [box(0, 0.75, 1.3), box(-0.95, 0.05, 0.7), box(0.95, 0.05, 0.7)]
+        guard cheeks.allSatisfy({ $0.width > 8 && $0.height > 8 }) else { return }
+        let gray = img.applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 0])
+        func highPass(_ i: CIImage, _ sigma: CGFloat) -> CIImage {
+            i.applyingFilter("CIDifferenceBlendMode", parameters: [kCIInputBackgroundImageKey:
+                i.clampedToExtent().applyingGaussianBlur(sigma: Double(sigma)).cropped(to: ext)])
+        }
+        func mean(_ i: CIImage, _ rects: [CGRect]) -> Double {
+            var sum = 0.0, n = 0.0
+            for rc in rects where rc.width > 4 && rc.height > 4 {
+                let avg = i.applyingFilter("CIAreaAverage", parameters: [kCIInputExtentKey: CIVector(cgRect: rc)])
+                var px = [Float](repeating: 0, count: 4)
+                measure.render(avg, toBitmap: &px, rowBytes: 16, bounds: CGRect(x: 0, y: 0, width: 1, height: 1),
+                               format: .RGBAf, colorSpace: nil)
+                sum += Double(px[0]); n += 1
+            }
+            return n > 0 ? sum / n : 0
+        }
+        let fine = mean(highPass(gray, f.unit * 0.012), cheeks)
+        let coarse = mean(highPass(gray, f.unit * 0.04), lines)
+        // Redness: how much red beats green and blue, then how spotty it is.
+        let red = img.applyingFilter("CIColorMatrix", parameters: [
+            "inputRVector": CIVector(x: 1, y: -0.5, z: -0.5, w: 0), "inputGVector": CIVector(x: 0, y: 0, z: 0, w: 0),
+            "inputBVector": CIVector(x: 0, y: 0, z: 0, w: 0)])
+        let spots = mean(highPass(red, f.unit * 0.03), cheeks)
+        func score(_ v: Double, _ lo: Double, _ hi: Double) -> Double { max(0, min(100, (v - lo) / (hi - lo) * 100)) }
+        var next: [String: Double] = ["texture": score(fine, 0.006, 0.05), "wrinkles": score(coarse, 0.01, 0.07),
+                                      "acne": score(spots, 0.004, 0.04)]
+        next["age"] = max(18, min(80, 20 + next["wrinkles"]! * 0.45 + next["texture"]! * 0.15))
+        lock.lock()
+        for (k, v) in next { skinScores[k] = ((skinScores[k].map { $0 * 0.8 + v * 0.2 } ?? v) * 10).rounded() / 10 }
+        lock.unlock()
     }
 }
