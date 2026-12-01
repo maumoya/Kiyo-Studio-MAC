@@ -18,10 +18,14 @@ final class Grabber: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     private var observing = false
     private var frames = 0
 
-    /// Camera picked in Kiyo Studio, USB "vvvv:pppp" in hex; "" = the Razer Kiyo.
+    /// Camera picked in Kiyo Studio: "uid:<AVCaptureDevice uniqueID>" (any camera: USB, built-in, Continuity),
+    /// or the older USB "vvvv:pppp" in hex; "" = the Razer Kiyo. A picked camera that is gone falls back to the Kiyo.
     private var source = ""
     /// "best" films at 1080p, "fast" at 720p (lighter on USB, CPU and the network).
     private var quality = "best"
+    /// True while an app watches Kiyo Pro, so a plug or unplug can re-pick the camera.
+    private var wanted = false
+    private var using = ""
 
     /// Films with another camera or quality: restarts the session if it is running.
     func use(_ s: String, quality q: String = "best") {
@@ -35,10 +39,17 @@ final class Grabber: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
 
     private func restart() { start() }
 
+    /// Every physical camera, never our own Kiyo Pro (that would film itself in a loop).
+    static func physical() -> [AVCaptureDevice] {
+        AVCaptureDevice.DiscoverySession(deviceTypes: [.external, .builtInWideAngleCamera, .continuityCamera],
+                                         mediaType: .video, position: .unspecified).devices
+            .filter { $0.uniqueID != "6B1E5C0A-4C5B-4C0E-9B0A-4B49594F0001" && $0.modelID != "Kiyo Pro"
+                && !$0.localizedName.contains("Kiyo Pro") }
+    }
+
     private func kiyo() -> AVCaptureDevice? {
-        let found = AVCaptureDevice.DiscoverySession(deviceTypes: [.external, .builtInWideAngleCamera], mediaType: .video,
-                                                     position: .unspecified).devices
-            .filter { !$0.localizedName.contains("Kiyo Pro") }   // never film our own virtual camera
+        let found = Grabber.physical()
+        if source.hasPrefix("uid:"), let d = found.first(where: { "uid:" + $0.uniqueID == source }) { return d }
         let parts = source.split(separator: ":").compactMap { Int($0, radix: 16) }
         if parts.count == 2,
            let d = found.first(where: { $0.modelID.contains("VendorID_\(parts[0]) ") && $0.modelID.hasSuffix("ProductID_\(parts[1])") }) {
@@ -47,30 +58,49 @@ final class Grabber: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         return found.first { $0.modelID.contains("VendorID_5426") } ?? found.first
     }
 
+    /// Plug or unplug: if the camera we should film with changed, switch to it (or back to the Kiyo).
+    private func watchPlugs() {
+        for name in [AVCaptureDevice.wasConnectedNotification, AVCaptureDevice.wasDisconnectedNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
+                guard let self else { return }
+                self.queue.asyncAfter(deadline: .now() + 0.5) {
+                    guard self.wanted, self.kiyo()?.uniqueID != self.using else { return }
+                    klog.notice("camera plugged/unplugged: re-picking the source")
+                    if self.session.isRunning { self.session.stopRunning() }
+                    self.restart()
+                }
+            }
+        }
+    }
+
     func start() {
         queue.async {
+            self.wanted = true
             guard !self.session.isRunning else { return }
             let auth = AVCaptureDevice.authorizationStatus(for: .video).rawValue
-            let all = AVCaptureDevice.DiscoverySession(deviceTypes: [.external, .builtInWideAngleCamera],
-                                                       mediaType: .video, position: .unspecified).devices
+            let all = Grabber.physical()
             klog.notice("grab start: auth=\(auth) devices=\(all.map { $0.localizedName + "|" + $0.modelID }.joined(separator: ";"), privacy: .public)")
-            guard let cam = self.kiyo() else { klog.error("Kiyo not found"); return }
+            guard let cam = self.kiyo() else { klog.error("no camera found"); self.using = ""; return }
+            self.using = cam.uniqueID
             let input: AVCaptureDeviceInput
             do { input = try AVCaptureDeviceInput(device: cam) } catch {
                 klog.error("Kiyo input failed: \(String(describing: error), privacy: .public)"); return
             }
             if !self.observing {
                 self.observing = true
+                self.watchPlugs()
                 NotificationCenter.default.addObserver(forName: .AVCaptureSessionRuntimeError, object: self.session, queue: nil) { n in
                     klog.error("session runtime error: \(String(describing: n.userInfo), privacy: .public)")
                 }
             }
             self.session.beginConfiguration()
             self.session.inputs.forEach { self.session.removeInput($0) }
+            self.session.sessionPreset = .high   // a 1080p preset left from the last camera would block a smaller one
             self.session.outputs.forEach { self.session.removeOutput($0) }
-            let preset: AVCaptureSession.Preset = self.quality == "fast" ? .hd1280x720 : .hd1920x1080
-            if self.session.canSetSessionPreset(preset) { self.session.sessionPreset = preset }
             if self.session.canAddInput(input) { self.session.addInput(input) }
+            // After the input, so a camera without 1080p (or 720p) takes its best size instead.
+            let preset: AVCaptureSession.Preset = self.quality == "fast" ? .hd1280x720 : .hd1920x1080
+            self.session.sessionPreset = self.session.canSetSessionPreset(preset) ? preset : .high
             let out = AVCaptureVideoDataOutput()
             out.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
             out.alwaysDiscardsLateVideoFrames = true
@@ -82,7 +112,7 @@ final class Grabber: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         }
     }
 
-    func stop() { queue.async { if self.session.isRunning { self.session.stopRunning() } } }
+    func stop() { queue.async { self.wanted = false; if self.session.isRunning { self.session.stopRunning() } } }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer,
                        from connection: AVCaptureConnection) {

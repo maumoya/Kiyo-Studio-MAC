@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1
+- CAMERA tab > Source: pick any physical camera (USB such as the Razer Kiyo or an ASUS webcam, built-in, Continuity Camera) to feed Kiyo Pro and all its effects. Kiyo Pro itself is never listed, so it cannot film itself. The pick is saved in the profile; if that camera is unplugged, Kiyo Pro falls back to the Razer Kiyo and switches back when it returns.
+- CAMERA tab > Test: live fps, frame drops, resolution, megapixels, aspect ratio, pixel format, raw and JPEG bitrate, PNG and JPEG frame size, unique colours, average RGB, lightness, luminosity, brightness, hue, saturation, noise and a quality score with its formula shown. Frames are measured in memory and never saved.
+- CAMERA tab > Compare: tests every camera for 5 s and shows the results side by side. `KiyoDriver --compare out.json` does the same without a window.
+
 ## 0.4.0
 - APP tab: "Use in calls" card. Pick the Kiyo Pro camera in any call app or website to send the edited picture; TEST IN BROWSER opens webcamtests.com.
 - STYLE tab (FUN and LOOKS merged): six original characters (wizard, caped strongman, tech suit, speedy fox, mechanic, bug hero) that follow your mouth, eyes and brows.

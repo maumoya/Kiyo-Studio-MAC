@@ -21,6 +21,12 @@ final class Controller: NSObject, NSApplicationDelegate, OSSystemExtensionReques
             return
         }
         NSApp.appearance = NSAppearance(named: .darkAqua)
+        if let i = args.firstIndex(of: "--compare"), i + 1 < args.count {
+            // Headless: test every camera for a few seconds and write the numbers as JSON (no frames kept).
+            let secs = args.firstIndex(of: "--seconds").flatMap { $0 + 1 < args.count ? Double(args[$0 + 1]) : nil } ?? 5
+            HeadlessCompare.run(to: args[i + 1], seconds: secs)
+            return
+        }
         model = StudioModel()
         model.onInstall = { [weak self] in self?.install() }
         model.onRemove = { [weak self] in self?.remove() }
