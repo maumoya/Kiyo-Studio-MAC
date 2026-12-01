@@ -364,6 +364,8 @@ final class StudioModel: ObservableObject {
 struct StudioView: View {
     @ObservedObject var m: StudioModel
     @ObservedObject var preview: CamPreview
+    @State private var sub: [String: String] = [:]
+    @State private var allBackups = false
 
     init(m: StudioModel) { self.m = m; self.preview = m.preview }
 
@@ -496,36 +498,114 @@ struct StudioView: View {
         .background(Theme.surface)
     }
 
-    // CAMERA: the real camera's own controls.
+    // Sub-tab picked inside each main tab (swap left and right instead of scrolling down).
+    func subBinding(_ tab: String, _ first: String) -> Binding<String> {
+        Binding(get: { sub[tab] ?? first }, set: { sub[tab] = $0 })
+    }
+
+    // CAMERA: the camera itself. Source, capabilities, tests, device and driver details.
+    static let cameraSubs = ["SOURCE", "CAPABILITIES", "TEST", "COMPARE", "DEVICE"]
     @ViewBuilder var cameraTab: some View {
-        SourcePanel(m: m)
-        SectionHeader(title: m.hwCamera, trailing: "FW \(m.firmware)")
-        if m.hw.isEmpty {
-            Card { Text("Plug in a Razer Kiyo. kiyoctl talks to it directly, even while other apps use it.")
-                .font(.system(size: 11)).foregroundStyle(Theme.secondary) }
-        } else {
-            Card {
-                VStack(spacing: 12) {
-                    ToggleRow(title: "Auto focus", isOn: Binding(get: { m.hwAuto("auto-focus") },
-                                                                 set: { m.setHW("auto-focus", $0 ? 1 : 0) }))
-                    ToggleRow(title: "Auto white balance", isOn: Binding(get: { m.hwAuto("auto-white-balance-temp") },
-                                                                         set: { m.setHW("auto-white-balance-temp", $0 ? 1 : 0) }))
-                    ToggleRow(title: "Auto exposure", isOn: Binding(get: { (m.hw["auto-exposure-mode"]?.value ?? 1) != 1 },
-                                                                    set: { m.setHW("auto-exposure-mode", $0 ? 8 : 1) }))
-                    ToggleRow(title: "Backlight compensation", isOn: Binding(get: { m.hwAuto("backlight-compensation") },
-                                                                             set: { m.setHW("backlight-compensation", $0 ? 1 : 0) }))
+        let s = subBinding("CAMERA", "SOURCE")
+        SubTabBar(items: Self.cameraSubs, selection: s)
+        switch s.wrappedValue {
+        case "CAPABILITIES":
+        SectionHeader(title: "Capabilities", trailing: m.capsCamera)
+        Card {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("QUALITY").font(.system(size: 9, weight: .bold)).tracking(1).foregroundStyle(Theme.secondary)
+                    Spacer()
+                    Picker("", selection: $m.fx.quality) {
+                        Text("Fast · 720p").tag("fast"); Text("Best · 1080p").tag("best")
+                    }.pickerStyle(.segmented).labelsHidden().frame(width: 220)
+                    .disabled(!m.caps.contains { $0.id == "quality" && $0.present })
                 }
-            }
-            Card {
-                VStack(spacing: 14) {
-                    ForEach(hwControls, id: \.key) { c in
-                        if let ctl = m.hw[c.key], let lo = ctl.min, let hi = ctl.max, hi > lo {
-                            NeonSlider(title: c.label, value: m.hwBinding(c.key), range: Double(lo)...Double(hi),
-                                       displayValue: "\(ctl.value)")
-                        }
+                ForEach(m.caps.filter(\.present)) { c in
+                    HStack(alignment: .top) {
+                        Text(c.name).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.text)
+                        Spacer()
+                        Text(c.detail).font(.system(size: 9, design: .monospaced)).foregroundStyle(Theme.neon)
+                            .multilineTextAlignment(.trailing)
                     }
                 }
+                let missing = m.caps.filter { !$0.present }.map(\.name)
+                if !missing.isEmpty {
+                    Text("Unavailable on this camera: " + missing.joined(separator: ", ") + ". The ring light uses its dial.")
+                        .font(.system(size: 10)).foregroundStyle(Theme.secondary)
+                }
+                if m.caps.isEmpty { Text("Plug in the camera to scan it.").font(.system(size: 10)).foregroundStyle(Theme.secondary) }
             }
+        }
+        case "TEST": SourcePanel(m: m, section: "TEST")
+        case "COMPARE": SourcePanel(m: m, section: "COMPARE")
+        case "DEVICE":
+            SectionHeader(title: m.hwCamera, trailing: "FW \(m.firmware)")
+            Card {
+                VStack(alignment: .leading, spacing: 6) {
+                    deviceRow("Model", m.hwCamera)
+                    deviceRow("Firmware", m.firmware)
+                    deviceRow("USB", m.usb.isEmpty ? "n/a" : m.usb)
+                    deviceRow("Driver", m.extStatus.replacingOccurrences(of: "Kiyo Pro camera: ", with: ""))
+                    Text("Firmware is read only here. It is never flashed from this app.")
+                        .font(.system(size: 9)).foregroundStyle(Theme.secondary)
+                }
+            }
+        SectionHeader(title: "Cameras", trailing: "\(m.cameras.count) found")
+        ForEach(m.cameras, id: \.index) { c in
+            let using = m.fx.source == c.id || (m.fx.source.isEmpty && c.supported)
+            Button { m.fx.source = c.supported ? "" : c.id } label: {
+                Card(active: using) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(c.name).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.text)
+                            Spacer()
+                            Text(using ? "IN USE" : "USE THIS")
+                                .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                .foregroundStyle(using ? Theme.neon : Theme.secondary)
+                        }
+                        HStack {
+                            Text(c.id).font(.system(size: 9, design: .monospaced)).foregroundStyle(Theme.secondary)
+                            Spacer()
+                            if c.supported {
+                                let drives = m.hwDevice == c.index || (m.hwDevice.isEmpty && c.index == m.cameras.first { $0.supported }?.index)
+                                Button(drives ? "CONTROLS: THIS ONE" : "CONTROL THIS ONE") { m.driveHardware(c.index) }
+                                    .buttonStyle(.plain)
+                                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(drives ? Theme.neon : Theme.secondary)
+                                    .help("The CAMERA tab sliders, presets and re-apply drive this camera")
+                            }
+                        }
+                        Text(c.note).font(.system(size: 10)).foregroundStyle(c.supported ? Theme.neon : Theme.secondary)
+                    }
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain).help("Film with \(c.name) in the Kiyo Pro camera")
+        }
+        Card {
+            Text("Kiyo Pro is a virtual camera with the effects built in. Click a camera above to film with it. Pick “Kiyo Pro” in Zoom, Teams, FaceTime, OBS or a browser. The real cameras keep working for any app at the same time.")
+                .font(.system(size: 10)).foregroundStyle(Theme.secondary)
+        }
+        default: SourcePanel(m: m, section: "SOURCE")
+        }
+    }
+
+    func deviceRow(_ k: String, _ v: String) -> some View {
+        HStack {
+            Text(k.uppercased()).font(.system(size: 9, weight: .bold)).tracking(1).foregroundStyle(Theme.secondary)
+            Spacer()
+            Text(v).font(.system(size: 10, design: .monospaced)).foregroundStyle(Theme.neon).lineLimit(1)
+        }
+    }
+
+    // EFFECTS: the Razer Kiyo's own controls, presets, and on-screen effects, one sub-tab each.
+    static let effectsSubs = ["RAZER KIYO", "PRESETS", "SCREEN"]
+    @ViewBuilder var effectsTab: some View {
+        let s = subBinding("EFFECTS", "RAZER KIYO")
+        SubTabBar(items: Self.effectsSubs, selection: s)
+        switch s.wrappedValue {
+        case "PRESETS":
+            if m.hw.isEmpty { Card { Text("Plug in a Razer Kiyo to use zoom and focus presets.").font(.system(size: 11)).foregroundStyle(Theme.secondary) } }
+            else {
             SectionHeader(title: "Zoom presets")
             HStack {
                 ForEach([100, 110, 120, 140], id: \.self) { z in
@@ -537,11 +617,7 @@ struct StudioView: View {
                 Button("STRAIGHT LENS (197)") { m.setHW("focus-abs", 197) }.buttonStyle(OutlineButtonStyle())
                 Button("REFRESH") { m.refreshHardware() }.buttonStyle(OutlineButtonStyle(color: Theme.secondary))
             }
-        }
-    }
-
-    // EFFECTS: picture, background, framing, eyes, lighting.
-    @ViewBuilder var effectsTab: some View {
+            }
         SectionHeader(title: "Picture")
         Card {
             VStack(spacing: 12) {
@@ -554,6 +630,20 @@ struct StudioView: View {
                 NeonSlider(title: "Tint", value: $m.fx.tint, range: -1...1, displayValue: String(format: "%+.2f", m.fx.tint))
                 NeonSlider(title: "Sharpen", value: $m.fx.sharpen, range: 0...2, displayValue: String(format: "%.2f", m.fx.sharpen))
                 ToggleRow(title: "Mirror", isOn: $m.fx.mirror)
+            }
+        }
+        case "SCREEN":
+        SectionHeader(title: "Lighting")
+        ChipPicker(items: FXSettings.lights, selection: $m.fx.light)
+        SectionHeader(title: "Framing and eyes")
+        Card {
+            VStack(spacing: 12) {
+                ToggleRow(title: "Follow me", subtitle: "Keeps the main person centred and close", isOn: $m.fx.frame)
+                if m.fx.frame {
+                    NeonSlider(title: "Close-up", value: $m.fx.frameZoom, range: 1...2.5, displayValue: String(format: "%.1f×", m.fx.frameZoom))
+                }
+                ToggleRow(title: "Eye contact (beta)", subtitle: "Looks into the lens while you read the screen", isOn: $m.fx.eyes)
+                if m.fx.eyes { NeonSlider(title: "Strength", value: $m.fx.eyeStrength, range: 0...1, displayValue: String(format: "%.0f%%", m.fx.eyeStrength * 100)) }
             }
         }
         SectionHeader(title: "Background")
@@ -601,28 +691,58 @@ struct StudioView: View {
                 }
             }
         }
-        SectionHeader(title: "Framing and eyes")
-        Card {
-            VStack(spacing: 12) {
-                ToggleRow(title: "Follow me", subtitle: "Keeps the main person centred and close", isOn: $m.fx.frame)
-                if m.fx.frame {
-                    NeonSlider(title: "Close-up", value: $m.fx.frameZoom, range: 1...2.5, displayValue: String(format: "%.1f×", m.fx.frameZoom))
+        default:
+            SectionHeader(title: "Flash", trailing: "ring light")
+            Card {
+                Text("The ring light (flash) turns on, off and dims with the dial on the camera. USB cannot switch it, so there is no button for it here.")
+                    .font(.system(size: 10)).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            SectionHeader(title: m.hwCamera, trailing: "FW \(m.firmware)")
+        if m.hw.isEmpty {
+            Card { Text("Plug in a Razer Kiyo. kiyoctl talks to it directly, even while other apps use it.")
+                .font(.system(size: 11)).foregroundStyle(Theme.secondary) }
+        }
+            if !m.hw.isEmpty {
+            Card {
+                VStack(spacing: 12) {
+                    ToggleRow(title: "Auto focus", isOn: Binding(get: { m.hwAuto("auto-focus") },
+                                                                 set: { m.setHW("auto-focus", $0 ? 1 : 0) }))
+                    ToggleRow(title: "Auto white balance", isOn: Binding(get: { m.hwAuto("auto-white-balance-temp") },
+                                                                         set: { m.setHW("auto-white-balance-temp", $0 ? 1 : 0) }))
+                    ToggleRow(title: "Auto exposure", isOn: Binding(get: { (m.hw["auto-exposure-mode"]?.value ?? 1) != 1 },
+                                                                    set: { m.setHW("auto-exposure-mode", $0 ? 8 : 1) }))
+                    ToggleRow(title: "Backlight compensation", isOn: Binding(get: { m.hwAuto("backlight-compensation") },
+                                                                             set: { m.setHW("backlight-compensation", $0 ? 1 : 0) }))
                 }
-                ToggleRow(title: "Eye contact (beta)", subtitle: "Looks into the lens while you read the screen", isOn: $m.fx.eyes)
-                if m.fx.eyes { NeonSlider(title: "Strength", value: $m.fx.eyeStrength, range: 0...1, displayValue: String(format: "%.0f%%", m.fx.eyeStrength * 100)) }
+            }
+            Card {
+                VStack(spacing: 14) {
+                    ForEach(hwControls, id: \.key) { c in
+                        if let ctl = m.hw[c.key], let lo = ctl.min, let hi = ctl.max, hi > lo {
+                            NeonSlider(title: c.label, value: m.hwBinding(c.key), range: Double(lo)...Double(hi),
+                                       displayValue: "\(ctl.value)")
+                        }
+                    }
+                }
+            }
             }
         }
-        SectionHeader(title: "Lighting")
-        ChipPicker(items: FXSettings.lights, selection: $m.fx.light)
     }
 
-    // STYLE: everything that changes how you look (was FUN + LOOKS): characters, masks, try-on,
-    // skin view and gesture reactions, in one tab.
+    // STYLE: detection on top, then masks, gestures and analysis as sub-tabs.
+    static let styleSubs = ["MASKS", "GESTURES", "ANALYSIS"]
     @ViewBuilder var styleTab: some View {
-        charactersSection
-        masksSection
-        tryOnSection
-        gesturesSection
+        let s = subBinding("STYLE", "MASKS")
+        Card { ToggleRow(title: "Detection", subtitle: "Shows the face box and gesture name on the picture", isOn: $m.fx.debug) }
+        SubTabBar(items: Self.styleSubs, selection: s)
+        switch s.wrappedValue {
+        case "GESTURES": gesturesSection
+        case "ANALYSIS": analysisSection
+        default:
+            masksSection
+            charactersSection
+            tryOnSection
+        }
     }
 
     @ViewBuilder var charactersSection: some View {
@@ -661,6 +781,10 @@ struct StudioView: View {
                 ChipPicker(items: FXSettings.outfits, selection: $m.fx.outfit)
             }
         }
+    }
+
+    // ANALYSIS: skin view (cosmetic, not medical).
+    @ViewBuilder var analysisSection: some View {
         SectionHeader(title: "Skin view", trailing: "cosmetic")
         Card {
             VStack(alignment: .leading, spacing: 8) {
@@ -676,7 +800,7 @@ struct StudioView: View {
 
     // Face masks that follow the face.
     @ViewBuilder var masksSection: some View {
-        SectionHeader(title: "Masks", trailing: "follow your face")
+        SectionHeader(title: "Pets", trailing: "follow your face")
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
             ForEach(Array(zip(FXSettings.skins, ["🚫", "🐶", "🐱", "🐰", "🕶️", "👑"])), id: \.0) { s in
                 Button { m.fx.skin = s.0 } label: {
@@ -704,7 +828,6 @@ struct StudioView: View {
                 ToggleRow(title: "🥺 Pout", subtitle: "A crying pout draws tears", isOn: $m.fx.tears)
             }
         }
-        Card { ToggleRow(title: "Show detection", subtitle: "Draws the face box and gesture name", isOn: $m.fx.debug) }
     }
 
     // APP: login, updates, cameras, about.
@@ -742,7 +865,7 @@ struct StudioView: View {
                 if m.backupList.isEmpty {
                     Text("Every SAVE keeps the old version here (newest 20).").font(.system(size: 10)).foregroundStyle(Theme.secondary)
                 }
-                ForEach(m.backupList, id: \.self) { b in
+                ForEach(allBackups ? m.backupList : Array(m.backupList.prefix(3)), id: \.self) { b in
                     HStack {
                         Text(b.profile).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.text)
                         Text(b.date.formatted(date: .abbreviated, time: .shortened))
@@ -752,71 +875,14 @@ struct StudioView: View {
                             .help("Puts this version back as \(b.profile) and applies it (the current one is backed up first)")
                     }
                 }
+                if m.backupList.count > 3 {
+                    Button(allBackups ? "SHOW LAST 3" : "SHOW \(m.backupList.count - 3) OLDER") { allBackups.toggle() }
+                        .buttonStyle(OutlineButtonStyle(color: Theme.secondary))
+                }
             }
         }.onAppear { m.loadBackups() }
         SectionHeader(title: "Version")
         Card { VersionPanel(m: m) }
-        SectionHeader(title: "Camera can do", trailing: m.capsCamera)
-        Card {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("QUALITY").font(.system(size: 9, weight: .bold)).tracking(1).foregroundStyle(Theme.secondary)
-                    Spacer()
-                    Picker("", selection: $m.fx.quality) {
-                        Text("Fast · 720p").tag("fast"); Text("Best · 1080p").tag("best")
-                    }.pickerStyle(.segmented).labelsHidden().frame(width: 220)
-                    .disabled(!m.caps.contains { $0.id == "quality" && $0.present })
-                }
-                ForEach(m.caps.filter(\.present)) { c in
-                    HStack(alignment: .top) {
-                        Text(c.name).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.text)
-                        Spacer()
-                        Text(c.detail).font(.system(size: 9, design: .monospaced)).foregroundStyle(Theme.neon)
-                            .multilineTextAlignment(.trailing)
-                    }
-                }
-                let missing = m.caps.filter { !$0.present }.map(\.name)
-                if !missing.isEmpty {
-                    Text("Unavailable on this camera: " + missing.joined(separator: ", ") + ". The ring light uses its dial.")
-                        .font(.system(size: 10)).foregroundStyle(Theme.secondary)
-                }
-                if m.caps.isEmpty { Text("Plug in the camera to scan it.").font(.system(size: 10)).foregroundStyle(Theme.secondary) }
-            }
-        }
-        SectionHeader(title: "Cameras", trailing: "\(m.cameras.count) found")
-        ForEach(m.cameras, id: \.index) { c in
-            let using = m.fx.source == c.id || (m.fx.source.isEmpty && c.supported)
-            Button { m.fx.source = c.supported ? "" : c.id } label: {
-                Card(active: using) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text(c.name).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.text)
-                            Spacer()
-                            Text(using ? "IN USE" : "USE THIS")
-                                .font(.system(size: 9, weight: .bold, design: .monospaced))
-                                .foregroundStyle(using ? Theme.neon : Theme.secondary)
-                        }
-                        HStack {
-                            Text(c.id).font(.system(size: 9, design: .monospaced)).foregroundStyle(Theme.secondary)
-                            Spacer()
-                            if c.supported {
-                                let drives = m.hwDevice == c.index || (m.hwDevice.isEmpty && c.index == m.cameras.first { $0.supported }?.index)
-                                Button(drives ? "CONTROLS: THIS ONE" : "CONTROL THIS ONE") { m.driveHardware(c.index) }
-                                    .buttonStyle(.plain)
-                                    .font(.system(size: 9, weight: .bold, design: .monospaced))
-                                    .foregroundStyle(drives ? Theme.neon : Theme.secondary)
-                                    .help("The CAMERA tab sliders, presets and re-apply drive this camera")
-                            }
-                        }
-                        Text(c.note).font(.system(size: 10)).foregroundStyle(c.supported ? Theme.neon : Theme.secondary)
-                    }
-                }.contentShape(Rectangle())
-            }.buttonStyle(.plain).help("Film with \(c.name) in the Kiyo Pro camera")
-        }
-        Card {
-            Text("Kiyo Pro is a virtual camera with the effects built in. Click a camera above to film with it. Pick “Kiyo Pro” in Zoom, Teams, FaceTime, OBS or a browser. The real cameras keep working for any app at the same time.")
-                .font(.system(size: 10)).foregroundStyle(Theme.secondary)
-        }
     }
 
     var profileBar: some View {

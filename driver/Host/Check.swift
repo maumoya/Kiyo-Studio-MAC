@@ -293,13 +293,13 @@ struct CheckTab: View {
                 }
             }
             if !c.error.isEmpty { Text(c.error).font(.system(size: 10)).foregroundStyle(Theme.danger) }
-            SectionHeader(title: "Test on a camera")
+            SectionHeader(title: "Select a camera")
             Card {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Run the same check on a camera to see what a real face scores. Try the Kiyo Pro with a STYLE character on to see a generated face.")
                         .font(.system(size: 10)).foregroundStyle(Theme.secondary)
                     ChipPicker(items: ["Razer Kiyo", "Kiyo Pro"], selection: $testCam)
-                    Button("CHECK CAMERA") { c.startCamera(testCam) }.buttonStyle(OutlineButtonStyle())
+                    Button("RUN ANALYSIS") { c.startCamera(testCam) }.buttonStyle(OutlineButtonStyle())
                 }
             }
         }

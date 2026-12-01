@@ -362,11 +362,16 @@ struct SourcePanel: View {
     @StateObject private var tester = CameraTester()
     @StateObject private var compare = CompareRunner()
     @State private var cams: [AVCaptureDevice] = []
+    /// Which part to show: "SOURCE", "TEST", "COMPARE", or "ALL".
+    var section: String = "ALL"
 
     private func refresh() { cams = CamList.physical() }
+    private func shows(_ s: String) -> Bool { section == "ALL" || section == s }
 
     var body: some View {
         let pick = CamList.resolve(m.fx.source, in: cams)
+        Group {
+        if shows("SOURCE") {
         SectionHeader(title: "Source", trailing: "\(cams.count) camera\(cams.count == 1 ? "" : "s")")
         Card {
             VStack(alignment: .leading, spacing: 8) {
@@ -396,11 +401,8 @@ struct SourcePanel: View {
                     .font(.system(size: 9)).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
-        .onAppear(perform: refresh)
-        .onReceive(NotificationCenter.default.publisher(for: AVCaptureDevice.wasConnectedNotification)) { _ in refresh() }
-        .onReceive(NotificationCenter.default.publisher(for: AVCaptureDevice.wasDisconnectedNotification)) { _ in refresh() }
-        .onDisappear { tester.stop() }
-
+        }
+        if shows("TEST") {
         SectionHeader(title: "Test", trailing: tester.running ? "live" : nil)
         Card {
             VStack(alignment: .leading, spacing: 8) {
@@ -423,7 +425,8 @@ struct SourcePanel: View {
                     .font(.system(size: 9)).foregroundStyle(Theme.secondary)
             }
         }
-
+        }
+        if shows("COMPARE") {
         SectionHeader(title: "Compare", trailing: compare.busy ? "running" : nil)
         Card {
             VStack(alignment: .leading, spacing: 8) {
@@ -436,6 +439,12 @@ struct SourcePanel: View {
                 if !compare.results.isEmpty { CompareTable(rows: compare.results) }
             }
         }
+        }
+        }
+        .onAppear(perform: refresh)
+        .onReceive(NotificationCenter.default.publisher(for: AVCaptureDevice.wasConnectedNotification)) { _ in refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: AVCaptureDevice.wasDisconnectedNotification)) { _ in refresh() }
+        .onDisappear { tester.stop() }
     }
 }
 
