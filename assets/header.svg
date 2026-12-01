@@ -12,11 +12,11 @@
   <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
     <rect x="80" y="92" width="72" height="72" rx="18" fill="url(#badge)"/>
     <text x="116" y="141" font-size="38" font-weight="800" fill="#FFFFFF" text-anchor="middle">K</text>
-    <text x="172" y="143" font-size="40" font-weight="700" fill="#FFFFFF"><tspan fill="#C9B8FF" font-weight="500">maumoya/</tspan>Razer-Kiyo-Driver-Mac-iOS</text>
-    <text x="80" y="262" font-size="66" font-weight="800" fill="#FFFFFF">Razer Kiyo on Mac.</text>
+    <text x="172" y="143" font-size="40" font-weight="700" fill="#FFFFFF"><tspan fill="#C9B8FF" font-weight="500">maumoya/</tspan>Kiyo-Studio-MAC</text>
+    <text x="80" y="262" font-size="66" font-weight="800" fill="#FFFFFF">Kiyo Studio for Mac.</text>
     <text x="80" y="340" font-size="66" font-weight="800" fill="#C9B8FF">Finally in focus.</text>
     <text x="80" y="404" font-size="26" fill="#D8D2F5">Focus, exposure, white balance and zoom.</text>
-    <text x="80" y="440" font-size="26" fill="#D8D2F5">One C file. No driver install, no admin.</text>
+    <text x="80" y="440" font-size="26" fill="#D8D2F5">A real Mac camera driver. Open source.</text>
     <rect x="80" y="490" width="156" height="40" rx="20" fill="#22C55E"/><text x="158" y="517" font-size="20" font-weight="600" fill="#1B1240" text-anchor="middle">macOS 10.13+</text>
     <rect x="250" y="490" width="246" height="40" rx="20" fill="#60A5FA"/><text x="373" y="517" font-size="20" font-weight="600" fill="#1B1240" text-anchor="middle">Apple silicon + Intel</text>
     <rect x="510" y="490" width="176" height="40" rx="20" fill="#FBBF24"/><text x="598" y="517" font-size="20" font-weight="600" fill="#1B1240" text-anchor="middle">any UVC webcam</text>

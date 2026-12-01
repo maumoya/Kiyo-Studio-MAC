@@ -5,3 +5,5 @@
 /driver/build/
 /driver/KiyoDriver.xcodeproj/
 *.bak_diag
+/dist/
+/driver/build-release/

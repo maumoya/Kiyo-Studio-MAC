@@ -4,9 +4,10 @@ ARCHS  ?= -arch arm64 -arch x86_64
 CFLAGS ?= -O2 -Wall -Wextra
 
 all: kiyoctl kiyo-sharp
+	@echo "Built. Read TERMS.md before you install: it says what kiyoctl does and does not do."
 
 kiyoctl: kiyoctl.c
-	$(CC) $(CFLAGS) $(ARCHS) -mmacosx-version-min=10.13 -o $@.new $< -framework IOKit -framework CoreFoundation -framework CoreMediaIO
+	$(CC) $(CFLAGS) $(ARCHS) -mmacosx-version-min=10.13 -o $@.new $< -framework IOKit -framework CoreFoundation -framework CoreMediaIO -framework Security
 	mv $@.new $@
 
 kiyo-sharp: kiyo-sharp.m
@@ -18,14 +19,27 @@ kiyo-sharp: kiyo-sharp.m
 test: kiyoctl
 	sh test-guard.sh && sh test.sh
 
-install: all
+# The terms come first: install goes ahead only after you type OK (or set ACCEPT_TERMS=1 once you have read them).
+terms:
+	@cat TERMS.md; echo; \
+	if [ "$(ACCEPT_TERMS)" = 1 ]; then echo "Terms accepted (ACCEPT_TERMS=1)."; \
+	elif [ -t 0 ]; then printf 'Type OK to accept the terms and install: '; read a; \
+		case "$$a" in OK|ok|Ok) ;; *) echo "Not installed: the terms were not accepted."; exit 1;; esac; \
+	else echo "Not installed: read TERMS.md, then run again with ACCEPT_TERMS=1."; exit 1; fi
+
+install: all terms
 	install -d $(PREFIX)/bin
 	install -m 755 kiyoctl kiyo-sharp $(PREFIX)/bin/
 
 uninstall:
 	rm -f $(PREFIX)/bin/kiyoctl $(PREFIX)/bin/kiyo-sharp
 
+# Everything kiyoctl saved for you: settings, per-app settings and the guard log. Run it as yourself (no sudo).
+uninstall-data:
+	rm -rf "$(HOME)/.kiyoctl" "$(HOME)/.kiyoctl-guard.log" "$(HOME)/.kiyoctl.d"
+	@echo "kiyoctl settings, per-app settings and guard log removed."
+
 clean:
 	rm -rf kiyoctl kiyo-sharp *.new
 
-.PHONY: all test install uninstall clean
+.PHONY: all test terms install uninstall uninstall-data clean

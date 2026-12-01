@@ -61,6 +61,7 @@ final class StudioModel: ObservableObject {
     let gallery = Gallery()
     var onInstall: () -> Void = {}
     var onRemove: () -> Void = {}
+    var onUninstall: () -> Void = {}
 
     private let work = DispatchQueue(label: "studio.work")
     private var pending: [String: DispatchWorkItem] = [:]
@@ -295,7 +296,7 @@ final class StudioModel: ObservableObject {
     func checkUpdate() {
         message = "Checking for updates…"
         let mine = appVersion
-        let url = URL(string: "https://api.github.com/repos/maumoya/Razer-Kiyo-Driver-Mac-iOS/releases/latest")!
+        let url = URL(string: "https://api.github.com/repos/maumoya/Kiyo-Studio-MAC/releases/latest")!
         URLSession.shared.dataTask(with: url) { d, _, _ in
             let j = d.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
             let tag = j?["tag_name"] as? String
@@ -368,6 +369,8 @@ struct StudioView: View {
             }
             Button("INSTALL") { m.onInstall() }.buttonStyle(OutlineButtonStyle())
             Button("REMOVE") { m.onRemove() }.buttonStyle(OutlineButtonStyle(color: Theme.danger))
+            Button("UNINSTALL ALL") { m.onUninstall() }.buttonStyle(OutlineButtonStyle(color: Theme.danger))
+                .help("Remove the camera, every setting, profile, picture and log, and move the app to the Trash")
         }
         .padding(.horizontal, 18).padding(.vertical, 12)
         .background(Theme.surface)
