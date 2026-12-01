@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+- Kiyo Studio checks GitHub once a day for a newer release and shows a banner (GET IT / LATER). Off switch on the APP tab: "Check for updates daily".
+- `scripts/install.sh`: one-line install or update of kiyoctl. It checks the zip's SHA-256 against the release's signed SLSA provenance before it builds; `--check` only reports.
+- docs/PARITY-kiyo-control.md: option-by-option gap table against f0ns/kiyo-control.
+
 ## 0.4.0
 - APP tab: "Use in calls" card. Pick the Kiyo Pro camera in any call app or website to send the edited picture; TEST IN BROWSER opens webcamtests.com.
 - STYLE tab (FUN and LOOKS merged): six original characters (wizard, caped strongman, tech suit, speedy fox, mechanic, bug hero) that follow your mouth, eyes and brows.

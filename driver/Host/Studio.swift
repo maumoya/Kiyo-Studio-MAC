@@ -344,6 +344,7 @@ struct StudioView: View {
     var body: some View {
         VStack(spacing: 0) {
             topBar
+            UpdateBanner(m: m)
             HStack(spacing: 0) {
                 previewPane
                 Rectangle().fill(Theme.border).frame(width: 1)
@@ -697,6 +698,7 @@ struct StudioView: View {
             VStack(spacing: 10) {
                 ToggleRow(title: "Launch at login", subtitle: "Starts in the menu bar and re-applies your profile",
                           isOn: Binding(get: { m.launchAtLogin }, set: { m.toggleLogin($0) }))
+                UpdateToggle(m: m)
                 HStack {
                     Button("CHECK FOR UPDATES") { m.checkUpdate() }.buttonStyle(OutlineButtonStyle())
                     Button("OPEN BACKUPS") { m.openBackups() }.buttonStyle(OutlineButtonStyle(color: Theme.secondary))
