@@ -16,6 +16,7 @@
 #include <IOKit/IOKitLib.h>
 #include <IOKit/usb/IOUSBLib.h>
 #include <ctype.h>
+#include <math.h>
 #include <dispatch/dispatch.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -73,10 +74,14 @@ static const Control CONTROLS[] = {
 typedef struct {
     IOUSBInterfaceInterface **intf; /* the VideoControl interface */
     int vid, pid, ifnum, camera_id, processing_id;
+    int xu_id, speed, bcd; /* Razer extension unit (-1: none), USB speed, device release (firmware) */
     char name[128];
 } Camera;
 
 /* ---------- finding cameras ---------- */
+
+/* Razer extension unit GUID 23e49ed0-1178-4f31-ae52-d2fb8a8d3b48, as the descriptor stores it (first three fields little-endian). */
+static const UInt8 RAZER_XU_GUID[16] = {0xd0, 0x9e, 0xe4, 0x23, 0x78, 0x11, 0x31, 0x4f, 0xae, 0x52, 0xd2, 0xfb, 0x8a, 0x8d, 0x3b, 0x48};
 
 /* Walk the configuration descriptor for the VideoControl interface and its unit ids. */
 static int parse_units(IOUSBDeviceInterface **dev, Camera *cam) {
@@ -84,7 +89,7 @@ static int parse_units(IOUSBDeviceInterface **dev, Camera *cam) {
     if ((*dev)->GetConfigurationDescriptorPtr(dev, 0, &cfg) != kIOReturnSuccess || !cfg) return 0;
     const UInt8 *p = (const UInt8 *)cfg, *end = p + USBToHostWord(cfg->wTotalLength);
     int in_vc = 0, found = 0;
-    cam->camera_id = cam->processing_id = -1;
+    cam->camera_id = cam->processing_id = cam->xu_id = -1;
     while (p + 2 <= end && p[0] >= 2 && p + p[0] <= end) {
         if (p[1] == 0x04 && p[0] >= 9) { /* interface descriptor */
             in_vc = (p[5] == 0x0E && p[6] == 0x01);
@@ -92,6 +97,7 @@ static int parse_units(IOUSBDeviceInterface **dev, Camera *cam) {
         } else if (in_vc && p[1] == 0x24 && p[0] >= 4) { /* class-specific interface descriptor */
             if (p[2] == 0x02 && p[0] >= 8 && p[4] == 0x01 && p[5] == 0x02 && cam->camera_id < 0) cam->camera_id = p[3];
             if (p[2] == 0x05 && cam->processing_id < 0) cam->processing_id = p[3];
+            if (p[2] == 0x06 && p[0] >= 20 && !memcmp(p + 4, RAZER_XU_GUID, 16)) cam->xu_id = p[3];
         }
         p += p[0];
     }
@@ -137,6 +143,10 @@ static int find_cameras(Camera *out, int max) {
             (*dev)->GetDeviceVendor(dev, &v);
             (*dev)->GetDeviceProduct(dev, &p);
             cam.vid = v; cam.pid = p;
+            UInt8 sp = 0; UInt16 rel = 0;
+            (*dev)->GetDeviceSpeed(dev, &sp);
+            (*dev)->GetDeviceReleaseNumber(dev, &rel);
+            cam.speed = sp; cam.bcd = rel;
             if (parse_units(dev, &cam) && (cam.intf = open_video_control(dev))) {
                 CFStringRef s = IORegistryEntryCreateCFProperty(svc, CFSTR("USB Product Name"), kCFAllocatorDefault, 0);
                 if (!s || !CFStringGetCString(s, cam.name, sizeof cam.name, kCFStringEncodingUTF8)) strcpy(cam.name, "USB camera");
@@ -683,6 +693,275 @@ static int cmd_straight(const Camera *cam, int argc, char **argv) {
     return ok ? 0 : 1;
 }
 
+/* ---------- models, pan/tilt, field of view, zoom presets, Razer settings ---------- */
+
+/* What each Razer model can do. Only the Kiyo Pro Ultra answers the Razer extension unit. */
+typedef struct { int pid; const char *name, *video; int razer; } Model;
+static const Model MODELS[] = {
+    {0x0E03, "Razer Kiyo", "1080p30, USB 2", 0},
+    {0x0E05, "Razer Kiyo Pro", "1080p60, USB 3", 0},
+    {0x0E08, "Razer Kiyo Pro Ultra", "4K30, USB 3", 1},
+    {0x0E0A, "Razer Kiyo V2 Pro", "USB 3", 0},
+    {0x0E0C, "Razer Kiyo V2 X", "1080p, USB 2", 0},
+};
+#define NMODELS ((int)(sizeof(MODELS) / sizeof(MODELS[0])))
+
+static const Model *model_of(const Camera *cam) {
+    if (cam->vid != RAZER_VID) return NULL;
+    for (int i = 0; i < NMODELS; i++) if (MODELS[i].pid == cam->pid) return &MODELS[i];
+    return NULL;
+}
+
+/* A UVC request with any length: for controls longer than 4 bytes (pan/tilt, the Razer unit). */
+static int uvc_raw(const Camera *cam, int unit, int selector, int request, UInt8 *buf, int len) {
+    if (unit < 0) return 0;
+    IOUSBDevRequest r;
+    r.bmRequestType = USBmakebmRequestType(request == SET_CUR ? kUSBOut : kUSBIn, kUSBClass, kUSBInterface);
+    r.bRequest = (UInt8)request;
+    r.wValue = (UInt16)(selector << 8);
+    r.wIndex = (UInt16)((unit << 8) | cam->ifnum);
+    r.wLength = (UInt16)len;
+    r.pData = buf;
+    r.wLenDone = 0;
+    return (*cam->intf)->ControlRequest(cam->intf, 0, &r) == kIOReturnSuccess;
+}
+
+/* Pan/tilt: camera terminal selector 0x0D, two signed 32-bit numbers (arc seconds). */
+#define CT_PANTILT 0x0D
+static int pantilt_get(const Camera *cam, int request, long *pan, long *tilt) {
+    UInt8 b[8] = {0};
+    if (!uvc_raw(cam, cam->camera_id, CT_PANTILT, request, b, 8)) return 0;
+    *pan = (int32_t)((UInt32)b[0] | (UInt32)b[1] << 8 | (UInt32)b[2] << 16 | (UInt32)b[3] << 24);
+    *tilt = (int32_t)((UInt32)b[4] | (UInt32)b[5] << 8 | (UInt32)b[6] << 16 | (UInt32)b[7] << 24);
+    return 1;
+}
+
+static int pantilt_set(const Camera *cam, long pan, long tilt) {
+    long lp, lt, hp, ht;
+    if (pantilt_get(cam, GET_MIN, &lp, &lt) && pantilt_get(cam, GET_MAX, &hp, &ht)) {
+        if (pan < lp) pan = lp;
+        if (pan > hp) pan = hp;
+        if (tilt < lt) tilt = lt;
+        if (tilt > ht) tilt = ht;
+    }
+    UInt8 b[8];
+    for (int i = 0; i < 4; i++) { b[i] = (UInt8)(((UInt32)pan >> (8 * i)) & 0xFF); b[4 + i] = (UInt8)(((UInt32)tilt >> (8 * i)) & 0xFF); }
+    return uvc_raw(cam, cam->camera_id, CT_PANTILT, SET_CUR, b, 8);
+}
+
+static int cmd_pantilt(const Camera *cam, const char *x, const char *y) {
+    long pan, tilt, lp, lt, hp, ht;
+    if (!pantilt_get(cam, GET_CUR, &pan, &tilt)) { fprintf(stderr, "kiyoctl: this camera has no pan/tilt\n"); return 1; }
+    if (!x) {
+        printf("pan %ld tilt %ld", pan, tilt);
+        if (pantilt_get(cam, GET_MIN, &lp, &lt) && pantilt_get(cam, GET_MAX, &hp, &ht))
+            printf("  (pan %ld to %ld, tilt %ld to %ld; arc seconds, 3600 = 1 degree; zoom in first to have room)", lp, hp, lt, ht);
+        printf("\n");
+        return 0;
+    }
+    if (!strcmp(x, "center")) pan = tilt = 0;
+    else {
+        char *e1, *e2;
+        pan = strtol(x, &e1, 10);
+        tilt = y ? strtol(y, &e2, 10) : 0;
+        if (*e1 || e1 == x || !y || *e2 || e2 == y) { fprintf(stderr, "kiyoctl: pantilt <pan> <tilt> | center\n"); return 2; }
+    }
+    if (!pantilt_set(cam, pan, tilt)) { fprintf(stderr, "kiyoctl: the camera refused pan/tilt\n"); return 1; }
+    pantilt_get(cam, GET_CUR, &pan, &tilt);
+    printf("pan %ld tilt %ld\n", pan, tilt);
+    return 0;
+}
+
+/* Field of view. Zoom 100 is the full picture; the width shrinks as 1/zoom around the centre. */
+#define FULL_FOV_DEG (2 * atan(2 * tan(22 * M_PI / 180)) * 180 / M_PI)
+static double fov_deg(long zoom) { return 2 * atan(tan(FULL_FOV_DEG / 2 * M_PI / 180) * 100.0 / (zoom > 0 ? zoom : 100)) * 180 / M_PI; }
+
+static int cmd_fov(const Camera *cam, const char *x) {
+    static const struct { const char *name; long zoom; } F[] = {{"wide", 100}, {"medium", 140}, {"narrow", 200}};
+    long z, lo, hi;
+    if (!get(cam, "zoom-abs", GET_CUR, &z)) { fprintf(stderr, "kiyoctl: this camera has no zoom\n"); return 1; }
+    if (!x) { printf("zoom %ld, about %.0f degrees wide\n", z, fov_deg(z)); return 0; }
+    for (int i = 0; i < 3; i++) {
+        if (strcmp(x, F[i].name)) continue;
+        long want = F[i].zoom;
+        if (get(cam, "zoom-abs", GET_MIN, &lo) && get(cam, "zoom-abs", GET_MAX, &hi) && lo < hi) {
+            if (want < lo) want = lo;
+            if (want > hi) want = hi;
+        }
+        if (!set(cam, "zoom-abs", want, 0)) return 1;
+        printf("%s: zoom %ld, about %.0f degrees wide%s\n", x, want, fov_deg(want), want != F[i].zoom ? " (as far as this camera goes)" : "");
+        return 0;
+    }
+    fprintf(stderr, "kiyoctl: fov wide | medium | narrow\n");
+    return 2;
+}
+
+/* Five zoom presets per profile: zoom, pan and tilt, kept as zoom-preset-N=zoom,pan,tilt. */
+static int cmd_zoom_preset(const Camera *cam, int argc, char **argv) {
+    char path[1024], line[256], key[32];
+    const char *file = NULL;
+    for (int i = 0; i + 1 < argc; i++) if (!strcmp(argv[i], "--profile")) file = argv[i + 1];
+    profile_path(path, sizeof path, file);
+    int slot = argc > 0 ? atoi(argv[0]) : 0;
+    if (argc > 0 && !strcmp(argv[0], "list")) {
+        FILE *f = fopen(path, "r");
+        int any = 0;
+        while (f && fgets(line, sizeof line, f))
+            if (!strncmp(line, "zoom-preset-", 12)) { fputs(line + 12, stdout); any = 1; }
+        if (f) fclose(f);
+        if (!any) printf("no zoom presets in %s yet (kiyoctl zoom-preset <1-5> save)\n", path);
+        return 0;
+    }
+    if (slot < 1 || slot > 5) { fprintf(stderr, "kiyoctl: zoom-preset <1-5> [save] | list\n"); return 2; }
+    snprintf(key, sizeof key, "zoom-preset-%d", slot);
+    long z = 0, pan = 0, tilt = 0;
+    if (argc > 1 && !strcmp(argv[1], "save")) {
+        char val[96];
+        if (!get(cam, "zoom-abs", GET_CUR, &z)) { fprintf(stderr, "kiyoctl: this camera has no zoom\n"); return 1; }
+        pantilt_get(cam, GET_CUR, &pan, &tilt);
+        snprintf(val, sizeof val, "%ld,%ld,%ld", z, pan, tilt);
+        if (!profile_put(path, key, val)) { perror(path); return 1; }
+        printf("zoom preset %d = zoom %ld, pan %ld, tilt %ld (in %s)\n", slot, z, pan, tilt, path);
+        return 0;
+    }
+    FILE *f = fopen(path, "r");
+    int got = 0;
+    size_t kl = strlen(key);
+    while (f && !got && fgets(line, sizeof line, f))
+        if (!strncmp(line, key, kl) && line[kl] == '=') got = sscanf(line + kl + 1, "%ld,%ld,%ld", &z, &pan, &tilt) >= 1;
+    if (f) fclose(f);
+    if (!got) { fprintf(stderr, "kiyoctl: no zoom preset %d in %s (save one: kiyoctl zoom-preset %d save)\n", slot, path, slot); return 1; }
+    if (!set(cam, "zoom-abs", z, 0)) return 1;
+    pantilt_set(cam, pan, tilt); /* a camera without pan/tilt still gets the zoom */
+    printf("zoom preset %d: zoom %ld, pan %ld, tilt %ld\n", slot, z, pan, tilt);
+    return 0;
+}
+
+static const char *speed_name(int s) {
+    switch (s) {
+    case 0: return "USB 1 low speed";
+    case 1: return "USB 1 full speed (12 Mb/s)";
+    case 2: return "USB 2 (480 Mb/s)";
+    case 3: return "USB 3 (5 Gb/s)";
+    case 4: return "USB 3 (10 Gb/s)";
+    default: return "unknown";
+    }
+}
+
+static int cmd_info(const Camera *cam) {
+    const Model *m = model_of(cam);
+    long lo, hi, p, t;
+    printf("camera     %s (%04x:%04x)\n", cam->name, cam->vid, cam->pid);
+    printf("model      %s%s%s\n", m ? m->name : "not a known Razer model", m ? ", " : "", m ? m->video : "");
+    printf("usb        %s\n", speed_name(cam->speed));
+    printf("firmware   %x.%02x (device release)\n", cam->bcd >> 8, cam->bcd & 0xFF);
+    if (get(cam, "zoom-abs", GET_MIN, &lo) && get(cam, "zoom-abs", GET_MAX, &hi)) printf("zoom       %ld to %ld (about %.0f to %.0f degrees wide)\n", lo, hi, fov_deg(lo), fov_deg(hi));
+    printf("pan/tilt   %s\n", pantilt_get(cam, GET_CUR, &p, &t) ? "yes" : "no");
+    printf("razer      %s\n", m && m->razer && cam->xu_id >= 0 ? "yes: kiyoctl razer ..." : "no (only the Kiyo Pro Ultra has these settings)");
+    if (m && m->razer && cam->speed < 3) printf("tip        plug it into a USB 3 port: on USB 2 it cannot send 4K\n");
+    return 0;
+}
+
+static int cmd_models(void) {
+    printf("%-6s %-22s %-16s %s\n", "pid", "model", "video", "razer settings");
+    for (int i = 0; i < NMODELS; i++) printf("%04x   %-22s %-16s %s\n", MODELS[i].pid, MODELS[i].name, MODELS[i].video, MODELS[i].razer ? "yes" : "no");
+    return 0;
+}
+
+/* Razer extension unit commands (Kiyo Pro Ultra). 8 bytes to selector 1; the camera answers on selector 2. */
+static const long ISO_STEPS[] = {100, 200, 400, 800, 1600, 3200, 6400};
+
+static int on_off(const char *v, int *out) {
+    if (!v) return 0;
+    if (!strcmp(v, "on") || !strcmp(v, "1")) { *out = 1; return 1; }
+    if (!strcmp(v, "off") || !strcmp(v, "0")) { *out = 0; return 1; }
+    return 0;
+}
+
+/* Fill cmd (8 bytes) for one setting. Returns 1 on success, 0 on a bad value (message printed). */
+static int razer_bytes(const char *what, const char *v, UInt8 cmd[8]) {
+    int b;
+    memset(cmd, 0, 8);
+    if (!strcmp(what, "mirror") && on_off(v, &b)) { UInt8 c[] = {0xC0, 0x0E, 0x03, (UInt8)b}; memcpy(cmd, c, 4); return 1; }
+    if (!strcmp(what, "denoise-3d") && on_off(v, &b)) { UInt8 c[] = {0xC0, 0x0E, 0x01, (UInt8)b}; memcpy(cmd, c, 4); return 1; }
+    if (!strcmp(what, "denoise-2d") && on_off(v, &b)) { UInt8 c[] = {0xC0, 0x0E, 0x02, (UInt8)b}; memcpy(cmd, c, 4); return 1; }
+    if (!strcmp(what, "lens-correction") && on_off(v, &b)) { UInt8 c[] = {0xFF, 0x01, (UInt8)b, 0x03}; memcpy(cmd, c, 4); return 1; }
+    if (!strcmp(what, "face-focus") && on_off(v, &b)) { UInt8 c[] = {0xC0, 0x0A, 0x01, (UInt8)b}; memcpy(cmd, c, 4); return 1; }
+    if (!strcmp(what, "metering") && v) {
+        int m = !strcmp(v, "average") ? 0 : !strcmp(v, "center") ? 1 : !strcmp(v, "face") ? 5 : -1;
+        if (m >= 0) { UInt8 c[] = {0xC0, 0x0E, 0x04, (UInt8)m}; memcpy(cmd, c, 4); return 1; }
+    }
+    if (!strcmp(what, "tracking") && v) {
+        int t = !strcmp(v, "responsive") ? 0 : !strcmp(v, "smooth") ? 1 : -1;
+        if (t >= 0) { UInt8 c[] = {0xFF, 0x06, (UInt8)t}; memcpy(cmd, c, 3); return 1; }
+    }
+    if (!strcmp(what, "ev") && v) {
+        char *e;
+        double d = strtod(v, &e);
+        long tenths = lround(d * 10);
+        if (!*e && e != v && tenths >= -30 && tenths <= 30) { UInt8 c[] = {0xC0, 0x0E, 0x05, (UInt8)(tenths + 30)}; memcpy(cmd, c, 4); return 1; }
+        fprintf(stderr, "kiyoctl: ev is -3.0 to 3.0 (face metering: -1.0 to 3.0)\n");
+        return 0;
+    }
+    if (!strcmp(what, "iso") && v) {
+        long iso = strtol(v, NULL, 10);
+        for (int i = 0; i < 7; i++) if (ISO_STEPS[i] == iso) { UInt8 c[] = {0xC0, 0x09, 0x01, (UInt8)(i + 1)}; memcpy(cmd, c, 4); return 1; }
+        fprintf(stderr, "kiyoctl: iso is one of 100 200 400 800 1600 3200 6400\n");
+        return 0;
+    }
+    if (!strcmp(what, "shutter") && v) {
+        char *e;
+        long us = strtol(v, &e, 10);
+        if (!*e && e != v && us >= 500 && us <= 100000) {
+            UInt8 c[] = {0xC0, 0x09, 0x05, 0x00, (UInt8)(us >> 16), (UInt8)(us >> 8), (UInt8)us};
+            memcpy(cmd, c, 7);
+            return 1;
+        }
+        fprintf(stderr, "kiyoctl: shutter is 500 to 100000 microseconds\n");
+        return 0;
+    }
+    fprintf(stderr, "kiyoctl: razer mirror|denoise-3d|denoise-2d|lens-correction|face-focus on|off,\n"
+                    "         metering average|center|face, tracking responsive|smooth, ev <-3.0..3.0>,\n"
+                    "         iso <100..6400>, shutter <500..100000 us>, save-to-camera --yes\n");
+    return 0;
+}
+
+static int razer_send(const Camera *cam, const UInt8 cmd[8]) {
+    UInt8 out[8], reply[8] = {0};
+    memcpy(out, cmd, 8);
+    if (!uvc_raw(cam, cam->xu_id, 1, SET_CUR, out, 8)) return 0;
+    uvc_raw(cam, cam->xu_id, 2, GET_CUR, reply, 8); /* the answer; some commands send none */
+    return 1;
+}
+
+/* `kiyoctl razer --bytes <setting> <value>` prints the 8 bytes and sends nothing (needs no camera). */
+static int cmd_razer_bytes(const char *what, const char *v) {
+    UInt8 cmd[8];
+    if (!what || !razer_bytes(what, v, cmd)) return 2;
+    for (int i = 0; i < 8; i++) printf("%02x%s", cmd[i], i < 7 ? " " : "\n");
+    return 0;
+}
+
+static int cmd_razer(const Camera *cam, const char *what, const char *v) {
+    const Model *m = model_of(cam);
+    if (!m || !m->razer || cam->xu_id < 0) {
+        fprintf(stderr, "kiyoctl: %s has no Razer settings unit; only the Kiyo Pro Ultra (1532:0e08) has them\n", m ? m->name : cam->name);
+        return 1;
+    }
+    UInt8 cmd[8];
+    if (what && !strcmp(what, "save-to-camera")) {
+        if (!v || strcmp(v, "--yes")) { fprintf(stderr, "kiyoctl: save-to-camera stores the current settings in the camera's memory (not firmware); run it with --yes\n"); return 2; }
+        UInt8 a[8] = {0xC0, 0x09, 0x0A}, b[8] = {0xC0, 0x03, 0xA8};
+        if (!razer_send(cam, a) || !razer_send(cam, b)) { fprintf(stderr, "kiyoctl: the camera refused save-to-camera\n"); return 1; }
+        printf("settings saved in the camera\n");
+        return 0;
+    }
+    if (!what || !razer_bytes(what, v, cmd)) return 2;
+    if (!razer_send(cam, cmd)) { fprintf(stderr, "kiyoctl: the camera refused %s %s\n", what, v); return 1; }
+    printf("%s %s\n", what, v);
+    return 0;
+}
+
 static int cmd_reset(const Camera *cam) {
     int n = 0;
     for (int i = 0; i < NCONTROLS; i++) {
@@ -719,6 +998,11 @@ static void profile_path(char *buf, size_t n, const char *arg) {
 static int cmd_save(const Camera *cam, const char *arg) {
     char path[1024];
     profile_path(path, sizeof path, arg);
+    char keep[4096] = "", line[256]; /* `straight` and zoom preset lines survive a save */
+    FILE *old = fopen(path, "r");
+    while (old && fgets(line, sizeof line, old))
+        if ((!strncmp(line, "straight-", 9) || !strncmp(line, "zoom-preset-", 12)) && strlen(keep) + strlen(line) < sizeof keep) strcat(keep, line);
+    if (old) fclose(old);
     FILE *f = fopen(path, "w");
     if (!f) { perror(path); return 1; }
     fprintf(f, "# kiyoctl profile for %s (%04x:%04x)\n", cam->name, cam->vid, cam->pid);
@@ -733,6 +1017,9 @@ static int cmd_save(const Camera *cam, const char *arg) {
         fprintf(f, "%s=%ld\n", CONTROLS[i].name, v);
         n++;
     }
+    long pan, tilt;
+    if (pantilt_get(cam, GET_CUR, &pan, &tilt)) { fprintf(f, "pan-tilt=%ld,%ld\n", pan, tilt); n++; }
+    fputs(keep, f);
     fclose(f);
     printf("saved %d controls to %s\n", n, path);
     return 0;
@@ -751,7 +1038,8 @@ static int cmd_load(const Camera *cam, const char *arg) {
         if (line[0] == '#' || !eq) continue;
         *eq = 0;
         long v = strtol(eq + 1, NULL, 10);
-        if (!strncmp(line, "straight-", 9)) continue; /* settings for `kiyoctl straight`, not camera controls */
+        if (!strncmp(line, "straight-", 9) || !strncmp(line, "zoom-preset-", 12)) continue; /* not camera controls */
+        if (!strcmp(line, "pan-tilt")) { long pt[2]; if (sscanf(eq + 1, "%ld,%ld", &pt[0], &pt[1]) == 2 && pantilt_set(cam, pt[0], pt[1])) n++; else skipped++; continue; }
         if (!find_control(line)) { skipped++; continue; }
         if (!strcmp(line, "focus-abs")) { focus = v; continue; } /* done last, with the slack-free move */
         if (set(cam, line, v, 1)) n++; else skipped++;        /* a value governed by an auto switch is refused: fine */
@@ -1653,6 +1941,14 @@ static void usage(void) {
         "      --roi l,t,r,b            measure only this part of the picture (fractions), e.g. the\n"
         "                               filmed screen; saved in the profile as straight-roi\n"
         "      --min <n>                softest zone must be at least n (default 20)\n"
+        "  kiyoctl info                 model, USB speed, firmware, what this camera can do\n"
+        "  kiyoctl models               the Razer models kiyoctl knows and what each can do\n"
+        "  kiyoctl pantilt [p t|center] move the picture inside a zoomed-in view (arc seconds)\n"
+        "  kiyoctl fov [wide|medium|narrow]  field of view: zoom 100, 140 or 200, with degrees\n"
+        "  kiyoctl zoom-preset <1-5> [save]  save or recall zoom + pan/tilt (in the profile); also: list\n"
+        "  kiyoctl razer <setting> <v>  Kiyo Pro Ultra only: mirror, denoise-3d, denoise-2d, metering,\n"
+        "                               ev, iso, shutter, face-focus, tracking, lens-correction,\n"
+        "                               save-to-camera --yes (settings memory, never firmware)\n"
         "  kiyoctl preset screen        filming a monitor: short manual exposure, no glow\n"
         "  kiyoctl preset default       everything back to the camera's defaults\n"
         "  kiyoctl save [file]          write the current settings (default ~/.kiyoctl)\n"
@@ -1685,6 +1981,10 @@ int main(int argc, char **argv) {
     if (!strcmp(cmd, "privacy")) return cmd_privacy(argc - a, argv + a);
     if (!strcmp(cmd, "allow")) return cmd_allow(argc - a, argv + a);
     if (!strcmp(cmd, "verify")) return cmd_verify(argc - a, argv + a);
+
+    if (!strcmp(cmd, "models")) return cmd_models();
+    if (!strcmp(cmd, "razer") && a < argc && !strcmp(argv[a], "--bytes"))
+        return cmd_razer_bytes(a + 1 < argc ? argv[a + 1] : NULL, a + 2 < argc ? argv[a + 2] : NULL);
 
     Camera cams[16];
     int n = find_cameras(cams, 16);
@@ -1724,6 +2024,11 @@ int main(int argc, char **argv) {
         return cmd_autofocus(cam, x && !strcmp(x, "--score") && y ? y : def);
     }
     if (!strcmp(cmd, "preset") && x) return cmd_preset(cam, x);
+    if (!strcmp(cmd, "info")) return cmd_info(cam);
+    if (!strcmp(cmd, "pantilt")) return cmd_pantilt(cam, x, y);
+    if (!strcmp(cmd, "fov")) return cmd_fov(cam, x);
+    if (!strcmp(cmd, "zoom-preset")) return cmd_zoom_preset(cam, argc - a, argv + a);
+    if (!strcmp(cmd, "razer")) return cmd_razer(cam, x, y);
     if (!strcmp(cmd, "get") && x) {
         long v;
         if (!find_control(x)) { fprintf(stderr, "kiyoctl: unknown control '%s' (see: kiyoctl show)\n", x); return 2; }
