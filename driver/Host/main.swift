@@ -24,6 +24,7 @@ final class Controller: NSObject, NSApplicationDelegate, OSSystemExtensionReques
         model = StudioModel()
         model.onInstall = { [weak self] in self?.install() }
         model.onRemove = { [weak self] in self?.remove() }
+        CheckBench.runIfAsked(model)
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 760),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "Kiyo Studio"

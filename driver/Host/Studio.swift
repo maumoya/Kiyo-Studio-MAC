@@ -37,6 +37,7 @@ final class StudioModel: ObservableObject {
     let appBuild = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
     /// What this version brings (from CHANGELOG.md).
     static let whatsNew = [
+        "0.5: CHECK tab: live heuristic score for a generated or swapped face in a call window (never proof; frames stay on this Mac)",
         "0.4: STYLE tab (was FUN + LOOKS): six original characters that follow your mouth, eyes and brows",
         "0.4: Try-on: skin tone, haircut and colour, clothes",
         "0.4: Cosmetic skin view (texture, evenness); not a medical check",
@@ -54,6 +55,7 @@ final class StudioModel: ObservableObject {
     ]
     let preview = CamPreview()
     let coach = ScreenCoach()
+    let check = CallCheck()
     private var coachSaved: FXSettings?
     @Published var mediaLink = ""
     @Published var mediaBusy = false
@@ -76,6 +78,7 @@ final class StudioModel: ObservableObject {
                                                           queue: .main) { [weak self] _ in self?.reapply("wake") }
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
         preview.start()
+        check.shared = preview.session
     }
 
     // MARK: camera links
@@ -445,13 +448,14 @@ struct StudioView: View {
 
     var sidebar: some View {
         VStack(spacing: 0) {
-            TabBar(items: ["CAMERA", "EFFECTS", "STYLE", "COACH", "APP"], selection: $m.tab)
+            TabBar(items: ["CAMERA", "EFFECTS", "STYLE", "COACH", "CHECK", "APP"], selection: $m.tab)
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     switch m.tab {
                     case "EFFECTS": effectsTab
                     case "STYLE", "FUN", "LOOKS": styleTab
                     case "COACH": CoachTab(m: m, c: m.coach)
+                    case "CHECK": CheckTab(m: m, c: m.check)
                     case "APP": appTab
                     default: cameraTab
                     }

@@ -19,6 +19,7 @@ struct CheckResult: Equatable {
     var score: Double?      // 0…100, nil until enough signals are ready
     var signals: [CheckSignal] = []
     var faces = 0
+    var faceWidth = 0.0     // share of the frame width, for the bench
     var verdict: String {
         guard let s = score else { return faces == 0 ? "No face in the window" : "Collecting… keep the call running" }
         return s < 30 ? "Looks natural" : s < 60 ? "Unclear: some signs" : "Several signs of a generated or swapped face"
@@ -195,14 +196,14 @@ final class CheckAnalyzer {
     private var ear = Series(), blinks: [Double] = [], closed = false, blinkStart = 0.0
     private var prev: [[CGPoint]] = [], prevT = 0.0
     private var jitter = Series(), seam = Series(), noise = Series(), dctS = Series(), light = Series()
-    private var firstFace = 0.0, lastFace = 0.0
+    private var firstFace = 0.0, lastFace = 0.0, faceFrames = 0
     private(set) var result = CheckResult()
 
     func reset() { self.init_() }
     private func init_() {
         pulseT = []; forehead = []; cheeks = []; ear = Series(); blinks = []; closed = false
         prev = []; jitter = Series(); seam = Series(); noise = Series(); dctS = Series(); light = Series()
-        firstFace = 0; lastFace = 0; result = CheckResult()
+        firstFace = 0; lastFace = 0; faceFrames = 0; result = CheckResult()
     }
 
     @discardableResult
@@ -213,9 +214,10 @@ final class CheckAnalyzer {
         result.faces = faces.count
         guard let face = faces.max(by: { $0.boundingBox.width < $1.boundingBox.width }),
               let lm = face.landmarks else { result.score = nil; return result }
+        result.faceWidth = Double(face.boundingBox.width)
         if time - lastFace > 2 { init_(); result.faces = faces.count }   // a new person or a gap: start over
         if firstFace == 0 { firstFace = time }
-        lastFace = time
+        lastFace = time; faceFrames += 1
 
         CVPixelBufferLockBaseAddress(pb, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(pb, .readOnly) }
@@ -267,12 +269,13 @@ final class CheckAnalyzer {
         prev.append(norm); prevT = time
         if prev.count > 3 { prev.removeFirst() }
         if prev.count == 3 {
-            var e = 0.0
-            for i in 0..<norm.count {
-                let ax = prev[2][i].x - 2 * prev[1][i].x + prev[0][i].x, ay = prev[2][i].y - 2 * prev[1][i].y + prev[0][i].y
-                e += Double(ax * ax + ay * ay)
-            }
-            jitter.add(time, sqrt(e / Double(norm.count)) * 100, keep: 8)   // % of eye distance
+            // Per-point acceleration minus the face's shared motion (head turns move every point together),
+            // then the median, so a few lost points do not count as shaking.
+            let acc = (0..<norm.count).map { i in
+                CGPoint(x: prev[2][i].x - 2 * prev[1][i].x + prev[0][i].x, y: prev[2][i].y - 2 * prev[1][i].y + prev[0][i].y) }
+            let mean = centre(acc)
+            let mags = acc.map { Double(hypot($0.x - mean.x, $0.y - mean.y)) }.sorted()
+            jitter.add(time, mags[mags.count / 2] * 100, keep: 8)   // % of eye distance
         }
 
         // 4. Blend seams: radial luma profile from the face centre out through the jaw line.
@@ -318,6 +321,14 @@ final class CheckAnalyzer {
         }
 
         result.signals = signals(now: time)
+        // A small face (under ~15% of the frame width) has too few skin pixels for pulse and noise to mean much:
+        // they count less, and say so.
+        if result.faceWidth < 0.15 {
+            for i in result.signals.indices where ["pulse", "noise"].contains(result.signals[i].id) && result.signals[i].ready {
+                result.signals[i].weight *= 0.3
+                result.signals[i].detail += String(format: " (face is only %.0f%% of the frame wide: less reliable)", result.faceWidth * 100)
+            }
+        }
         let ready = result.signals.filter(\.ready)
         let wsum = ready.map(\.weight).reduce(0, +)
         result.score = ready.count >= 3 && wsum > 0 ? 100 * ready.map { $0.weight * $0.suspicion }.reduce(0, +) / wsum : nil
@@ -344,16 +355,19 @@ final class CheckAnalyzer {
         if watched >= 15 {
             let rate = Double(blinks.count) * 60 / watched
             s.ready = true
-            s.suspicion = rate < 2 ? 0.9 : rate < 5 ? 0.5 : rate > 50 ? 0.4 : 0
-            s.detail = String(format: "%.0f blinks a minute (%d in %.0f s)%@", rate, blinks.count, watched,
-                              rate < 5 ? ": unusually few" : rate > 50 ? ": unusually many" : ": normal")
+            // A blink lasts ~0.15 s: below ~12 analysed frames a second many are missed, so few blinks mean little.
+            let fps = Double(faceFrames) / max(1, now - firstFace), slow = fps < 12
+            s.suspicion = (rate < 2 ? 0.9 : rate < 5 ? 0.5 : rate > 50 ? 0.4 : 0) * (slow ? 0.3 : 1)
+            s.detail = String(format: "%.0f blinks a minute (%d in %.0f s)%@%@", rate, blinks.count, watched,
+                              rate < 5 ? ": unusually few" : rate > 50 ? ": unusually many" : ": normal",
+                              slow ? String(format: " (only %.0f fps, blinks get missed)", fps) : "")
         }
         out.append(s)
         // Jitter
         s = CheckSignal(id: "jitter", name: "Landmark jitter", suspicion: 0, ready: false, detail: "Tracking face points…", weight: 0.15)
         if jitter.span >= 3, let j = jitter.median(last: 5) {
-            s.ready = true; s.suspicion = clamp((j - 1.2) / 2.0)
-            s.detail = String(format: "Points shake %.1f%% of eye distance per frame%@", j, j > 1.2 ? ": jumpy" : ": smooth")
+            s.ready = true; s.suspicion = clamp((j - 3) / 4)
+            s.detail = String(format: "Points shake %.1f%% of eye distance per frame%@", j, j > 3 ? ": jumpy" : ": smooth")
         }
         out.append(s)
         // Seams
@@ -374,9 +388,9 @@ final class CheckAnalyzer {
         }
         out.append(s)
         // Lighting
-        s = CheckSignal(id: "light", name: "Lighting direction", suspicion: 0, ready: false, detail: "Needs shoulders in view…", weight: 0.1)
+        s = CheckSignal(id: "light", name: "Lighting direction", suspicion: 0, ready: false, detail: "Needs shoulders in view…", weight: 0.05)
         if light.span >= 3, let l = light.median(last: 5) {
-            s.ready = true; s.suspicion = l
+            s.ready = true; s.suspicion = l * 0.6   // a window or desk lamp often lights a real face this way too
             s.detail = l > 0 ? "Face and shoulders lit from opposite sides" : "Face and shoulders lit from the same side"
         }
         out.append(s)

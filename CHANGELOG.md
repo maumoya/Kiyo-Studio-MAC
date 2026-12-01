@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.0
+- CHECK tab: pick a call window (Zoom, Meet, Teams, FaceTime, a browser) and read a live score, with reasons,
+  for how likely the other person's video is generated or face-swapped. Signals: skin pulse (rPPG, 0.7–3 Hz on
+  forehead and cheeks), blink rate, landmark jitter, blend seams at the face edge, noise and DCT mismatch between
+  face and background, lighting direction face versus scene. Apple frameworks only (ScreenCaptureKit, Vision,
+  Accelerate); no outside model.
+- A heuristic, never proof: call apps compress and filter video. Frames stay in memory on this Mac; nothing is
+  saved or uploaded. Needs Screen Recording permission for the call window.
+- Test on a camera: the same check on a plain Razer Kiyo or the Kiyo Pro with a STYLE character on.
+- `extras/check-bench`: command-line bench of the same analyzer (score, CPU %, fps).
+
 ## 0.4.0
 - APP tab: "Use in calls" card. Pick the Kiyo Pro camera in any call app or website to send the edited picture; TEST IN BROWSER opens webcamtests.com.
 - STYLE tab (FUN and LOOKS merged): six original characters (wizard, caped strongman, tech suit, speedy fox, mechanic, bug hero) that follow your mouth, eyes and brows.
