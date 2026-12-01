@@ -93,6 +93,13 @@ sudo make install    # shows TERMS.md and asks you to type OK, then copies both 
 For a script, read TERMS.md once, then `sudo make install ACCEPT_TERMS=1`. Without OK or `ACCEPT_TERMS=1`
 nothing is copied.
 
+One line, also to update later (checks the release zip against its signed SLSA provenance, then builds and runs
+`make install`; `--check` only says whether an update is out):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/maumoya/Kiyo-Studio-MAC/main/scripts/install.sh | sh
+```
+
 ### Uninstall everything
 
 - **Kiyo Studio**: click **UNINSTALL ALL** (or run `KiyoDriver.app/Contents/MacOS/KiyoDriver uninstall`). It

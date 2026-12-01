@@ -51,6 +51,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate, OSSyste
         if !args.contains("--background") { showWindow() }
         setupMenuBar()
         autoUpgrade()
+        model.startDailyUpdateCheck()
     }
 
     func setupMenuBar() {

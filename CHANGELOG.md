@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+- Kiyo Studio checks GitHub once a day for a newer release and shows a banner (GET IT / LATER). Off switch on the APP tab: "Check for updates daily".
+- `scripts/install.sh`: one-line install or update of kiyoctl. It checks the zip's SHA-256 against the release's signed SLSA provenance before it builds; `--check` only reports.
+- docs/PARITY-kiyo-control.md: option-by-option gap table against f0ns/kiyo-control.
+
 ## 0.5.0
 - CHECK tab: pick a call window (Zoom, Meet, Teams, FaceTime, a browser) and read a live score, with reasons,
   for how likely the other person's video is generated or face-swapped. Signals: skin pulse (rPPG, 0.7–3 Hz on
