@@ -10,6 +10,27 @@
 - Kiyo Studio: "Zoom presets" menu (recall presets 1–5), Backups list on the APP tab with RESTORE, preview shows resolution and warns on USB 2, and CONTROL THIS ONE picks which Kiyo the sliders drive.
 - Backups: keep the newest 20 by date (was 100 by name).
 
+## 0.5.0
+- CHECK tab: pick a call window (Zoom, Meet, Teams, FaceTime, a browser) and read a live score, with reasons,
+  for how likely the other person's video is generated or face-swapped. Signals: skin pulse (rPPG, 0.7–3 Hz on
+  forehead and cheeks), blink rate, landmark jitter, blend seams at the face edge, noise and DCT mismatch between
+  face and background, lighting direction face versus scene. Apple frameworks only (ScreenCaptureKit, Vision,
+  Accelerate); no outside model.
+- A heuristic, never proof: call apps compress and filter video. Frames stay in memory on this Mac; nothing is
+  saved or uploaded. Needs Screen Recording permission for the call window.
+- Test on a camera: the same check on a plain Razer Kiyo or the Kiyo Pro with a STYLE character on.
+- `extras/check-bench`: command-line bench of the same analyzer (score, CPU %, fps).
+- Build 20: CHECK shows an AI ↔ REAL scale (needle) and one diverging bar per sign: left (red) leans AI or
+  edited, right (green) leans real; longer bars count more. A suspicion scale, not a probability.
+- Build 20: pulse read in 1.6 s overlapping windows (steadier on webcams); "no readable pulse" now counts as
+  neutral instead of suspicious. Razer Kiyo real face: score 25.3 → 23.6 (lower = more real).
+
+## 0.4.1
+- CAMERA tab > Source: pick any physical camera (USB such as the Razer Kiyo or an ASUS webcam, built-in, Continuity Camera) to feed Kiyo Pro and all its effects. Kiyo Pro itself is never listed, so it cannot film itself. The pick is saved in the profile; if that camera is unplugged, Kiyo Pro falls back to the Razer Kiyo and switches back when it returns.
+- CAMERA tab > Test: live fps, frame drops, resolution, megapixels, aspect ratio, pixel format, raw and JPEG bitrate, PNG and JPEG frame size, unique colours, average RGB, lightness, luminosity, brightness, hue, saturation, noise and a quality score with its formula shown. Frames are measured in memory and never saved.
+- CAMERA tab > Compare: tests every camera for 5 s and shows the results side by side. `KiyoDriver --compare out.json` does the same without a window; add `--kiyo-pro` to test the Kiyo Pro camera itself as a client sees it.
+- Cameras that send only damaged MJPEG (seen on an ASUS USB2.0 webcam: every 720p frame dropped by macOS) now get a raw YUY2 retry, in the Test panel and as a Kiyo Pro source: ASUS 0 fps -> 7.5 fps at 640x480, 0 drops (build 19).
+
 ## 0.4.0
 - APP tab: "Use in calls" card. Pick the Kiyo Pro camera in any call app or website to send the edited picture; TEST IN BROWSER opens webcamtests.com.
 - STYLE tab (FUN and LOOKS merged): six original characters (wizard, caped strongman, tech suit, speedy fox, mechanic, bug hero) that follow your mouth, eyes and brows.

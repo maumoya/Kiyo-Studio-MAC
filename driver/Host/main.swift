@@ -30,10 +30,17 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate, OSSyste
         // Terms first: nothing is installed, updated or downloaded until the person clicks OK.
         guard Terms.ask() else { NSApp.terminate(nil); return }
         NSApp.appearance = NSAppearance(named: .darkAqua)
+        if let i = args.firstIndex(of: "--compare"), i + 1 < args.count {
+            // Headless: test every camera for a few seconds and write the numbers as JSON (no frames kept).
+            let secs = args.firstIndex(of: "--seconds").flatMap { $0 + 1 < args.count ? Double(args[$0 + 1]) : nil } ?? 5
+            HeadlessCompare.run(to: args[i + 1], seconds: secs, kiyoPro: args.contains("--kiyo-pro"))
+            return
+        }
         model = StudioModel()
         model.onInstall = { [weak self] in self?.install() }
         model.onRemove = { [weak self] in self?.remove() }
         model.onUninstall = { [weak self] in self?.uninstallEverything() }
+        CheckBench.runIfAsked(model)
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 760),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "Kiyo Studio"
