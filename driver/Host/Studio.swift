@@ -37,7 +37,7 @@ final class StudioModel: ObservableObject {
     let appBuild = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
     /// What this version brings (from CHANGELOG.md).
     static let whatsNew = [
-        "0.4: LOOKS tab: six original characters that follow your mouth, eyes and brows",
+        "0.4: STYLE tab (was FUN + LOOKS): six original characters that follow your mouth, eyes and brows",
         "0.4: Try-on: skin tone, haircut and colour, clothes",
         "0.4: Cosmetic skin view (texture, evenness); not a medical check",
         "0.4: Camera scan shows only the controls your camera has; Fast or Best quality",
@@ -321,13 +321,13 @@ final class StudioModel: ObservableObject {
         if fx.frame { e.append(ActiveFX(label: "FRAMING", tab: "EFFECTS") { $0.frame = false }) }
         if fx.eyes { e.append(ActiveFX(label: "EYE CONTACT", tab: "EFFECTS") { $0.eyes = false }) }
         if fx.light != "natural" { e.append(ActiveFX(label: fx.light.uppercased(), tab: "EFFECTS") { $0.light = "natural" }) }
-        if fx.skin != "none" { e.append(ActiveFX(label: fx.skin.uppercased(), tab: "FUN") { $0.skin = "none" }) }
+        if fx.skin != "none" { e.append(ActiveFX(label: fx.skin.uppercased(), tab: "STYLE") { $0.skin = "none" }) }
         if fx.mirror { e.append(ActiveFX(label: "MIRROR", tab: "EFFECTS") { $0.mirror = false }) }
-        if fx.character != "none" { e.append(ActiveFX(label: fx.character.uppercased(), tab: "LOOKS") { $0.character = "none" }) }
-        if fx.tone != "none" { e.append(ActiveFX(label: "TONE", tab: "LOOKS") { $0.tone = "none" }) }
-        if fx.hair != "none" { e.append(ActiveFX(label: "HAIR", tab: "LOOKS") { $0.hair = "none" }) }
-        if fx.outfit != "none" { e.append(ActiveFX(label: fx.outfit.uppercased(), tab: "LOOKS") { $0.outfit = "none" }) }
-        if fx.skinView != "off" { e.append(ActiveFX(label: "SKIN VIEW", tab: "LOOKS") { $0.skinView = "off" }) }
+        if fx.character != "none" { e.append(ActiveFX(label: fx.character.uppercased(), tab: "STYLE") { $0.character = "none" }) }
+        if fx.tone != "none" { e.append(ActiveFX(label: "TONE", tab: "STYLE") { $0.tone = "none" }) }
+        if fx.hair != "none" { e.append(ActiveFX(label: "HAIR", tab: "STYLE") { $0.hair = "none" }) }
+        if fx.outfit != "none" { e.append(ActiveFX(label: fx.outfit.uppercased(), tab: "STYLE") { $0.outfit = "none" }) }
+        if fx.skinView != "off" { e.append(ActiveFX(label: "SKIN VIEW", tab: "STYLE") { $0.skinView = "off" }) }
         return e
     }
 }
@@ -445,13 +445,12 @@ struct StudioView: View {
 
     var sidebar: some View {
         VStack(spacing: 0) {
-            TabBar(items: ["CAMERA", "EFFECTS", "FUN", "LOOKS", "COACH", "APP"], selection: $m.tab)
+            TabBar(items: ["CAMERA", "EFFECTS", "STYLE", "COACH", "APP"], selection: $m.tab)
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     switch m.tab {
                     case "EFFECTS": effectsTab
-                    case "FUN": funTab
-                    case "LOOKS": looksTab
+                    case "STYLE", "FUN", "LOOKS": styleTab
                     case "COACH": CoachTab(m: m, c: m.coach)
                     case "APP": appTab
                     default: cameraTab
@@ -583,37 +582,16 @@ struct StudioView: View {
         ChipPicker(items: FXSettings.lights, selection: $m.fx.light)
     }
 
-    // FUN: skins and gesture emojis.
-    @ViewBuilder var funTab: some View {
-        SectionHeader(title: "Skins")
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
-            ForEach(Array(zip(FXSettings.skins, ["🚫", "🐶", "🐱", "🐰", "🕶️", "👑"])), id: \.0) { s in
-                Button { m.fx.skin = s.0 } label: {
-                    Card(active: m.fx.skin == s.0) {
-                        VStack(spacing: 4) {
-                            Text(s.1).font(.system(size: 22))
-                            Text(s.0.uppercased()).font(.system(size: 9, weight: .bold)).tracking(0.8)
-                                .foregroundStyle(m.fx.skin == s.0 ? Theme.neon : Theme.secondary)
-                        }.frame(maxWidth: .infinity)
-                    }
-                }.buttonStyle(.plain)
-            }
-        }
-        SectionHeader(title: "Gestures")
-        Card {
-            VStack(spacing: 10) {
-                ToggleRow(title: "🫶 Heart hands", subtitle: "Sends floating hearts", isOn: $m.fx.hearts)
-                ToggleRow(title: "👍 Thumbs up", subtitle: "Thumbs burst", isOn: $m.fx.thumbs)
-                ToggleRow(title: "✌️ Peace", subtitle: "Peace signs and sparkles", isOn: $m.fx.peace)
-                ToggleRow(title: "🤘 Rock on", subtitle: "Flames", isOn: $m.fx.rock)
-                ToggleRow(title: "🥺 Pout", subtitle: "A crying pout draws tears", isOn: $m.fx.tears)
-            }
-        }
-        Card { ToggleRow(title: "Show detection", subtitle: "Draws the face box and gesture name", isOn: $m.fx.debug) }
+    // STYLE: everything that changes how you look (was FUN + LOOKS): characters, masks, try-on,
+    // skin view and gesture reactions, in one tab.
+    @ViewBuilder var styleTab: some View {
+        charactersSection
+        masksSection
+        tryOnSection
+        gesturesSection
     }
 
-    // LOOKS: original characters, try-on and the cosmetic skin view.
-    @ViewBuilder var looksTab: some View {
+    @ViewBuilder var charactersSection: some View {
         SectionHeader(title: "Characters", trailing: "follows mouth, eyes, brows")
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
             ForEach(Array(zip(FXSettings.characters, ["🚫", "🪄", "🦸", "🤖", "🦊", "🔧", "🪲"])), id: \.0) { c in
@@ -631,6 +609,9 @@ struct StudioView: View {
                 .accessibilityAddTraits(m.fx.character == c.0 ? .isSelected : [])
             }
         }
+    }
+
+    @ViewBuilder var tryOnSection: some View {
         SectionHeader(title: "Try-on")
         Card {
             VStack(alignment: .leading, spacing: 10) {
@@ -659,8 +640,55 @@ struct StudioView: View {
         }
     }
 
+    // Face masks that follow the face.
+    @ViewBuilder var masksSection: some View {
+        SectionHeader(title: "Masks", trailing: "follow your face")
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+            ForEach(Array(zip(FXSettings.skins, ["🚫", "🐶", "🐱", "🐰", "🕶️", "👑"])), id: \.0) { s in
+                Button { m.fx.skin = s.0 } label: {
+                    Card(active: m.fx.skin == s.0) {
+                        VStack(spacing: 4) {
+                            Text(s.1).font(.system(size: 22))
+                            Text(s.0.uppercased()).font(.system(size: 9, weight: .bold)).tracking(0.8)
+                                .foregroundStyle(m.fx.skin == s.0 ? Theme.neon : Theme.secondary)
+                        }.frame(maxWidth: .infinity)
+                    }
+                }.buttonStyle(.plain)
+            }
+        }
+    }
+
+    // Gesture reactions and the detection overlay.
+    @ViewBuilder var gesturesSection: some View {
+        SectionHeader(title: "Gestures")
+        Card {
+            VStack(spacing: 10) {
+                ToggleRow(title: "🫶 Heart hands", subtitle: "Sends floating hearts", isOn: $m.fx.hearts)
+                ToggleRow(title: "👍 Thumbs up", subtitle: "Thumbs burst", isOn: $m.fx.thumbs)
+                ToggleRow(title: "✌️ Peace", subtitle: "Peace signs and sparkles", isOn: $m.fx.peace)
+                ToggleRow(title: "🤘 Rock on", subtitle: "Flames", isOn: $m.fx.rock)
+                ToggleRow(title: "🥺 Pout", subtitle: "A crying pout draws tears", isOn: $m.fx.tears)
+            }
+        }
+        Card { ToggleRow(title: "Show detection", subtitle: "Draws the face box and gesture name", isOn: $m.fx.debug) }
+    }
+
     // APP: login, updates, cameras, about.
     @ViewBuilder var appTab: some View {
+        SectionHeader(title: "Use in calls", trailing: "Zoom, Meet, Teams, browsers")
+        Card {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Every effect here goes out through the Kiyo Pro camera. In your call app or website, pick the camera named Kiyo Pro. Razer Kiyo is the plain picture, without effects. Each app remembers its own pick, so choose Kiyo Pro once per app (in Chrome, Settings > Privacy > Camera sets it for every site).")
+                    .font(.system(size: 11)).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Button("TEST IN BROWSER") {
+                        if let u = URL(string: "https://webcamtests.com/") { NSWorkspace.shared.open(u) }
+                    }.buttonStyle(OutlineButtonStyle())
+                    .help("Opens webcamtests.com: choose Kiyo Pro in its camera list")
+                    Spacer()
+                }
+            }
+        }
         SectionHeader(title: "App")
         Card {
             VStack(spacing: 10) {

@@ -1,7 +1,8 @@
 # Changelog
 
 ## 0.4.0
-- LOOKS tab: six original characters (wizard, caped strongman, tech suit, speedy fox, mechanic, bug hero) that follow your mouth, eyes and brows.
+- APP tab: "Use in calls" card. Pick the Kiyo Pro camera in any call app or website to send the edited picture; TEST IN BROWSER opens webcamtests.com.
+- STYLE tab (FUN and LOOKS merged): six original characters (wizard, caped strongman, tech suit, speedy fox, mechanic, bug hero) that follow your mouth, eyes and brows.
 - Try-on: skin tone, haircut and hair colour, clothes (kept on you by the person mask).
 - Cosmetic skin view: texture and evenness. Not a medical check; see a dermatologist about spots that change.
 - Camera scan (APP tab): shows only what your camera can do; ring light, gyro and stabilization are not controllable over USB.
