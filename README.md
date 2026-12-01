@@ -70,6 +70,14 @@ locked-screen black picture.
 It works with most USB (UVC) webcams. The Kiyo focus fixes are measured on the original Razer Kiyo
 (USB id 1532:0e03); Kiyo Pro and Kiyo X are UVC cameras too but are not measured here yet.
 
+**Can I use another webcam (ASUS, built-in, iPhone) with Kiyo Studio's effects?**
+Yes. On the CAMERA tab, **Source** feeds the Kiyo Pro camera from any physical camera, and **Test** and
+**Compare** measure each one (fps, drops, quality score) on this Mac. kiyoctl's settings work on most UVC webcams.
+
+**Can it tell if someone in my video call is a deepfake?**
+Kiyo Studio's CHECK tab gives a live AI to REAL scale for the other person's video, with the signs behind it
+(skin pulse, blinks, blend seams, lighting). It runs on this Mac only and is a heuristic, never proof.
+
 **Is there a Razer Kiyo driver for iPhone or iPad (iOS)?**
 No app can change USB camera settings on iOS or iPadOS. The Kiyo works there with its automatic
 settings only. See [What it cannot do](#what-it-cannot-do).
@@ -241,7 +249,7 @@ Teams, Meet, FaceTime, OBS) can pick. Every effect runs on the Mac; camera frame
 
 ### What Kiyo Studio looks like
 
-Real screenshots of Kiyo Studio 0.4.0 on a Mac. The controls are the app as it is; the picture area shows a
+Real screenshots of Kiyo Studio 0.4.0 on a Mac (the current release is 0.5.0; see [What is new](#what-is-new-in-kiyo-studio) for the tabs added since). The controls are the app as it is; the picture area shows a
 drawn demo picture (marked DEMO PICTURE, not a camera frame and not a real person), because camera frames
 never leave the Mac and never go into this repository.
 
@@ -257,17 +265,47 @@ The first launch and every install show the terms ([TERMS.md](TERMS.md)); nothin
 Signing needs your own Apple team ID (set it in your environment; it is never stored in this repo).
 
 - **Camera**: every Kiyo control (focus, exposure, white balance, zoom), zoom presets, profiles, straight lens.
+  - **Source**: feed the Kiyo Pro camera from any physical camera (a USB webcam such as the Razer Kiyo or an
+    ASUS webcam, the built-in camera, Continuity Camera). If that camera is unplugged, Kiyo Pro falls back to
+    the Razer Kiyo and switches back when it returns. Kiyo Pro never lists itself.
+  - **Test**: live fps, frame drops, resolution, pixel format, bitrate, colour, noise and a quality score with
+    its formula shown. Frames are measured in memory and never saved.
+  - **Compare**: tests every camera for 5 seconds and shows them side by side (`KiyoDriver --compare out.json`
+    does the same without a window; `--kiyo-pro` tests the Kiyo Pro camera as a call app sees it).
+  - Cameras that send only damaged MJPEG get a raw YUY2 retry (an ASUS USB2.0 webcam went from 0 to 7.5 fps).
 - **Effects**: blur or replace the background. Use your own picture (a file or a picture link), or pick one from
   the free [Zoom](https://www.zoom.com/en/products/virtual-meetings/features/virtual-background-library/) and
   [Microsoft Teams](https://adoption.microsoft.com/en-us/microsoft-teams/custom-backgrounds-gallery/)
-  background pages. Studio light, neon, sharpen, follow me (auto framing).
-- **Switches** over the picture: mirror, eye contact, follow me, Screen Coach.
-- **Fun**: dog, cat and bunny skins (original art), shades and crown; hand gestures (heart, thumbs up, peace,
-  rock on) and a crying pout that draws tears.
+  background pages. Studio light, neon, sharpen, follow me (auto framing). Quality: Fast send (720p) or Best (1080p).
+- **Style** (the old Fun and Looks tabs in one): six original characters (wizard, caped strongman, tech suit,
+  speedy fox, mechanic, bug hero) that follow your mouth, eyes and brows; dog, cat and bunny skins, shades and
+  crown; hand gestures (heart, thumbs up, peace, rock on) and a crying pout; try-on (skin tone, haircut and
+  hair colour, clothes) and a cosmetic skin view (not a medical check).
+- **Check**: pick a call window (Zoom, Meet, Teams, FaceTime, a browser) and read a live AI to REAL scale for
+  how likely the other person's video is generated or face-swapped, with one bar per sign (skin pulse, blinks,
+  landmark jitter, blend seams, noise mismatch, lighting). Apple frameworks only, no outside model; frames stay
+  in memory on this Mac. A heuristic, never proof. `extras/check-bench` runs the same analyzer from the command line.
+- **Switches** over the picture: mirror, eye contact, follow me, Screen Coach, and the **Camera off** kill switch
+  (also Control-Option-Command-K).
 - **Coach**: Screen Coach. Point the Kiyo at a screen you cannot capture (a BIOS or firmware update, a boot
   menu). It reads each step out loud and points at the key to press. It never runs an update or presses a key.
-- **Upgrade**: a newer app swaps in its camera by itself. macOS starts a swapped camera only after a restart,
-  so the app says "Restart to finish the update" and offers a **RESTART MAC** button.
+- **App**: launch at login, a camera scan that shows only what your camera can do, and a **Use in calls** card
+  (pick Kiyo Pro in a call app; TEST IN BROWSER opens a webcam test page).
+- **Updates**: Kiyo Studio checks GitHub once a day and shows a banner (GET IT / LATER); turn it off on the APP
+  tab with "Check for updates daily". A newer app swaps in its camera by itself; macOS starts a swapped camera
+  only after a restart, so the app says "Restart to finish the update" and offers a **RESTART MAC** button.
+
+### What is new in Kiyo Studio
+
+| Version | What you get |
+|---|---|
+| 0.5.0 | **CHECK** tab: a live AI to REAL scale for the other person's video in a call |
+| 0.4.1 | **CAMERA** tab: any camera as the source, a live camera test and a 5 s compare of every camera |
+| 0.4.0 | **STYLE** tab (characters, try-on, skin view), camera scan, Use in calls, Fast or Best quality |
+| 0.4 Guard | kill switch, app allow-list, bypass warning, tamper-evident camera log, signed releases with `kiyoctl verify`, terms before install, **UNINSTALL ALL** |
+| next | daily update check with an off switch; one-line `scripts/install.sh`; [option parity](docs/PARITY-kiyo-control.md) with f0ns/kiyo-control |
+
+Full details: [CHANGELOG.md](CHANGELOG.md).
 
 ## The Kiyo focus motor
 
