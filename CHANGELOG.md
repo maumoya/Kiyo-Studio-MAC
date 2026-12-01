@@ -9,11 +9,45 @@
 - Quality: Fast send (720p capture) or Best (1080p).
 - Picture badges now stay inside the video.
 
+- Docs say it plainly: this is a real Mac camera driver now (Kiyo Studio's Kiyo Pro camera, a CoreMediaIO
+  system extension, no kernel extension). The header, badges, result card, FAQ and SECURITY no longer say
+  "no driver"; kiyoctl itself still needs no install. The README shows real Kiyo Studio screenshots.
+- Terms and clean uninstall: `TERMS.md` says what the software does and does not do (no selling, no data or
+  prompt injection, no personal data transfer, no telemetry), the no-liability terms, and Razer's and
+  NVIDIA's rights. Kiyo Studio shows them at first launch and before every install, and `make install` asks
+  you to type OK (or `ACCEPT_TERMS=1`); nothing installs until you accept. **UNINSTALL ALL** (or
+  `KiyoDriver uninstall`) removes the camera, its saved settings and every file Kiyo Studio and kiyoctl wrote,
+  then trashes the app; `make uninstall-data` removes kiyoctl's settings and guard log.
 - `kiyoctl guard`: watches every camera on the Mac (real and virtual) through CoreMediaIO and logs each
   camera-on, camera-off, camera plugged in or removed, and which app uses it (from the menu-bar camera
   light's app list). `--notify` adds a macOS notification.
 - Tamper-evident guard log at `~/.kiyoctl-guard.log`: each line carries the SHA-256 of the one before.
   `kiyoctl guard verify` names the first changed, added or removed line; `kiyoctl guard log [n]` prints it.
+- Kill switch: `kiyoctl privacy on|off|toggle|status`, the "Camera off" item in the Kiyo Studio menu and
+  the global hotkey Control-Option-Command-K. When on, the Kiyo Pro camera sends apps a black "Camera off"
+  picture and closes the real camera (its light goes off); the choice survives a restart. Every switch is
+  written to the guard log with what triggered it.
+- Allow-list: `kiyoctl allow add|remove|list|off`. When set, only the listed apps (by code-signing ID;
+  "com.google.Chrome" also covers its helpers) get the Kiyo Pro camera, and Kiyo Studio is always allowed.
+  An app that is turned away gets no camera, and the guard logs `app-blocked` and raises an alert. List
+  changes are logged as `allow-list` (from kiyoctl) and `allow-list-changed` (from anywhere).
+- Bypass warning: `kiyoctl guard` warns (`bypass`) when the real Razer Kiyo runs while the Kiyo Pro is not
+  in use or the kill switch is on, so an app that skips the Kiyo Pro is no longer silent.
+- Setting watch: `kiyoctl guard` logs `setting-changed` when a camera setting changes behind your back
+  (settings driven by an auto mode are skipped).
+- Per-app profiles: with `kiyoctl guard` running, `~/.kiyoctl.d/<app>` (a `kiyoctl save` file) is loaded
+  when that app starts using the camera (`profile-loaded`).
+- Signature self-check: Kiyo Studio and the Kiyo Pro camera check their own code signature at run time
+  (strict, Apple-issued chain, same Team ID on both; the Team ID is read from the signature, never stored
+  in the source). The menu shows "Signed ✓"; a camera that fails sends the plain picture with no effects.
+  `kiyoctl guard selftest [app]` runs the same checks on the installed app and logs the result.
+- No network for frames: CI fails if any target gains a network entitlement or the camera code uses a
+  networking API (`check-no-network.sh`).
+- Hardened release: `driver/release.sh` builds a Developer ID signed, notarized and stapled Kiyo Studio
+  with the hardened runtime, debug symbols stripped (dSYM kept privately) and a light anti-debug
+  (`PT_DENY_ATTACH`, release builds only), and writes `SHA256SUMS`. The "App release" workflow re-hashes
+  the uploaded zip and signs the list with SLSA provenance. `kiyoctl verify SHA256SUMS [app]` checks an
+  installed app against it.
 - The 0.4 roadmap (Guard security, anti-cloning, market gaps) is in `docs/ROADMAP-0.4.md`.
 
 ## 0.3.1

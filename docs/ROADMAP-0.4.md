@@ -71,6 +71,12 @@ are not a free kit for repackaging with malware.
 | C5 Anti-debug | `PT_DENY_ATTACH` + `P_TRACED` check in release builds only; off in Debug. Hardened runtime without `get-task-allow` already blocks attaching for most users. | **Partly theater.** Stops casual attaching only; a skilled reverser bypasses it in minutes. Ship it light, never rely on it. |
 | C6 Not doing | Obfuscation, license servers, phoning home, kernel tricks, anything that touches SIP or driver signing. | Theater or harmful; breaks the "no network, no tracking" promise. |
 
+Status (PR 5): C1, C3, C4 and C5 are built in `driver/release.sh`, `.github/workflows/app-release.yml` and
+`kiyoctl verify`. C1's signing and notarization wait on the owner's Developer ID certificate and notarytool
+profile; until then `KIYO_DRY_RUN=1 ./driver/release.sh` builds the same way with the Apple Development
+certificate and marks the output NOT FOR RELEASE. C4's Swift reflection-metadata trimming is not done: it can
+break `String(describing:)` and the source is public anyway.
+
 ## 4. Council round
 
 The `llm-council` question was checked (`ok: true`) and is ready, but not sent yet: the owner types

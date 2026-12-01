@@ -2,28 +2,38 @@
 // `Kiyo Studio install` / `remove` on the command line do the install without the window.
 import AppKit
 import AVFoundation
+import Carbon.HIToolbox
+import CoreMediaIO
 import SwiftUI
 import SystemExtensions
 
 let extensionID = "io.github.kiyoctl.KiyoDriver.Camera"
 
-final class Controller: NSObject, NSApplicationDelegate, OSSystemExtensionRequestDelegate {
+final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate, OSSystemExtensionRequestDelegate {
+    static weak var shared: Controller?
     var window: NSWindow!
     var model: StudioModel!
     var statusItem: NSStatusItem!
+    var privacyItem: NSMenuItem!
+    var hotKey: EventHotKeyRef?
     var quitWhenDone = false
+    var uninstalling = false
 
     func applicationDidFinishLaunching(_ n: Notification) {
         let args = CommandLine.arguments
+        if args.contains("uninstall") { quitWhenDone = true; uninstallEverything(); return }
         if args.contains("install") || args.contains("remove") {
             quitWhenDone = true
             if args.contains("install") { install() } else { remove() }
             return
         }
+        // Terms first: nothing is installed, updated or downloaded until the person clicks OK.
+        guard Terms.ask() else { NSApp.terminate(nil); return }
         NSApp.appearance = NSAppearance(named: .darkAqua)
         model = StudioModel()
         model.onInstall = { [weak self] in self?.install() }
         model.onRemove = { [weak self] in self?.remove() }
+        model.onUninstall = { [weak self] in self?.uninstallEverything() }
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 760),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "Kiyo Studio"
@@ -40,7 +50,18 @@ final class Controller: NSObject, NSApplicationDelegate, OSSystemExtensionReques
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.button?.image = NSImage(systemSymbolName: "camera.aperture", accessibilityDescription: "Kiyo Studio")
         let menu = NSMenu()
+        menu.delegate = self
         menu.addItem(withTitle: "Open Kiyo Studio", action: #selector(showWindow), keyEquivalent: "o").target = self
+        menu.addItem(.separator())
+        privacyItem = NSMenuItem(title: "Camera off  (⌃⌥⌘K)", action: #selector(privacyClicked), keyEquivalent: "")
+        privacyItem.target = self
+        privacyItem.image = NSImage(systemSymbolName: "video.slash", accessibilityDescription: "Camera off")
+        menu.addItem(privacyItem)
+        let sig = SelfCheck.checkApp()
+        let sigItem = NSMenuItem(title: sig.ok ? "Signed ✓" : "Not genuine: \(sig.detail)", action: nil, keyEquivalent: "")
+        sigItem.isEnabled = false
+        menu.addItem(sigItem)
+        if !sig.ok { say("Kiyo Studio failed its signature check (\(sig.detail)). Get it again from the official release.") }
         menu.addItem(.separator())
         for (title, sel) in [("Mirror", #selector(toggleMirror)), ("Screen coach", #selector(toggleCoach)),
                              ("Background blur", #selector(toggleBlur)), ("Follow me", #selector(toggleFrame)),
@@ -51,6 +72,56 @@ final class Controller: NSObject, NSApplicationDelegate, OSSystemExtensionReques
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Kiyo Studio", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         statusItem.menu = menu
+        Controller.shared = self
+        registerHotKey()
+        showPrivacy(FXLink.read("kpv ") == "on")
+    }
+
+    // Kill switch: the Kiyo Pro camera sends a black "Camera off" picture and closes the real camera.
+    // kiyoctl does the switch so it lands in the guard log; without kiyoctl, set the camera directly.
+    func menuNeedsUpdate(_ menu: NSMenu) { showPrivacy(FXLink.read("kpv ") == "on") }
+
+    @objc func privacyClicked() { togglePrivacy(via: "menu") }
+
+    func togglePrivacy(via: String) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let before = FXLink.read("kpv ")
+            // kiyoctl missing or too old (before 0.4): it did not switch, so set the camera directly.
+            if Kiyoctl.run(["privacy", "toggle", "--via", via]).code != 0, FXLink.read("kpv ") == before,
+               let st = FXLink.stream() {
+                var a = CMIOObjectPropertyAddress(mSelector: 0x6b707620 /* 'kpv ' */,
+                                                  mScope: CMIOObjectPropertyScope(kCMIOObjectPropertyScopeGlobal),
+                                                  mElement: CMIOObjectPropertyElement(kCMIOObjectPropertyElementMain))
+                var v: CFString = (before == "on" ? "off" : "on") as CFString
+                _ = CMIOObjectSetPropertyData(st, &a, 0, nil, UInt32(MemoryLayout<CFString>.size), &v)
+                Thread.sleep(forTimeInterval: 0.3)
+            }
+            let state = FXLink.read("kpv ")
+            DispatchQueue.main.async {
+                self.showPrivacy(state == "on")
+                self.say(state == nil ? "Camera off needs the Kiyo Pro camera from Kiyo Studio 0.4."
+                         : state == "on" ? "Camera OFF: apps see a black picture; the real camera is closed."
+                         : "Camera ON.")
+            }
+        }
+    }
+
+    func showPrivacy(_ on: Bool) {
+        privacyItem?.state = on ? .on : .off
+        statusItem?.button?.image = NSImage(systemSymbolName: on ? "video.slash.fill" : "camera.aperture",
+                                            accessibilityDescription: on ? "Kiyo Studio: camera off" : "Kiyo Studio")
+    }
+
+    /// Global hotkey Control-Option-Command-K. Carbon hot keys need no Accessibility permission and see no other keys.
+    func registerHotKey() {
+        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
+            DispatchQueue.main.async { Controller.shared?.togglePrivacy(via: "hotkey") }
+            return noErr
+        }, 1, &spec, nil, nil)
+        let id = EventHotKeyID(signature: OSType(0x4b59_4f4b) /* 'KYOK' */, id: 1)
+        RegisterEventHotKey(UInt32(kVK_ANSI_K), UInt32(controlKey | optionKey | cmdKey), id,
+                            GetApplicationEventTarget(), 0, &hotKey)
     }
 
     @objc func showWindow() { window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
@@ -101,6 +172,12 @@ final class Controller: NSObject, NSApplicationDelegate, OSSystemExtensionReques
     }
 
     @objc func install() {
+        // Every install asks again: the person reads the terms and clicks OK, or nothing happens.
+        guard Terms.ask(always: true) else {
+            say("Not installed: the terms were not accepted.")
+            if quitWhenDone { exit(1) }
+            return
+        }
         say("Asking macOS to install Kiyo Pro…")
         model?.installStage = 1
         // Let go of the camera first: macOS can only swap a camera extension right away when no app holds it.
@@ -115,6 +192,37 @@ final class Controller: NSObject, NSApplicationDelegate, OSSystemExtensionReques
         r.delegate = self; OSSystemExtensionManager.shared.submitRequest(r)
     }
 
+    /// UNINSTALL ALL: the camera erases its own settings, launch at login stops, the camera is removed, every
+    /// file Kiyo Studio and kiyoctl wrote is deleted, and the app goes to the Trash.
+    @objc func uninstallEverything() {
+        guard Uninstaller.confirm() else { if quitWhenDone { exit(1) }; return }
+        uninstalling = true
+        if let m = model { if m.coach.on { m.stopCoach() }; m.preview.stop() }
+        say(Uninstaller.wipeCamera() ? "Kiyo Pro erased its settings." : "Kiyo Pro is not running; nothing to erase there.")
+        Uninstaller.stopLaunchAtLogin()
+        say("Asking macOS to remove Kiyo Pro…")
+        let r = OSSystemExtensionRequest.deactivationRequest(forExtensionWithIdentifier: extensionID, queue: .main)
+        r.delegate = self; OSSystemExtensionManager.shared.submitRequest(r)
+    }
+
+    func finishUninstall(cameraRemoved: Bool) {
+        uninstalling = false
+        let left = Uninstaller.removeFiles()
+        var note = left.isEmpty ? "Every Kiyo Studio and kiyoctl file is gone." : "Could not delete: \(left.joined(separator: ", "))."
+        if !cameraRemoved { note += " The Kiyo Pro camera was not removed (it may not have been installed)." }
+        Uninstaller.trashApp { ok in
+            let a = NSAlert()
+            a.messageText = "Kiyo Studio is uninstalled"
+            a.informativeText = note + (ok ? " The app is in the Trash; empty it to finish." : " Drag the app to the Trash to finish.")
+                + " A restart finishes removing the camera."
+            self.say(a.informativeText)
+            if !self.quitWhenDone { a.runModal() }
+            // Our own settings may have been saved again while running: erase them on the way out.
+            UserDefaults.standard.removePersistentDomain(forName: Uninstaller.bundleID)
+            NSApp.terminate(nil)
+        }
+    }
+
     func say(_ s: String) { model?.message = s; print(s); fflush(stdout) }
 
     func request(_ request: OSSystemExtensionRequest, actionForReplacingExtension existing: OSSystemExtensionProperties,
@@ -127,6 +235,7 @@ final class Controller: NSObject, NSApplicationDelegate, OSSystemExtensionReques
 
     func request(_ request: OSSystemExtensionRequest, didFinishWithResult result: OSSystemExtensionRequest.Result) {
         if request === propsRequest { return }
+        if uninstalling { finishUninstall(cameraRemoved: true); return }
         if result == .completed {
             say("Kiyo Pro camera installed: version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?") build \(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?").")
             model?.installStage = 3
@@ -142,12 +251,14 @@ final class Controller: NSObject, NSApplicationDelegate, OSSystemExtensionReques
 
     func request(_ request: OSSystemExtensionRequest, didFailWithError error: Error) {
         if request === propsRequest { return }
+        if uninstalling { say("Camera: \(error.localizedDescription)"); finishUninstall(cameraRemoved: false); return }
         say("Failed: \(error.localizedDescription)")
         model?.preview.start()
         if quitWhenDone { exit(1) }
     }
 }
 
+if SelfCheck.denyDebugger() { NSLog("kiyo: a debugger was attached at launch") }
 let app = NSApplication.shared
 let controller = Controller()
 app.delegate = controller

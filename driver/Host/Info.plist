@@ -29,5 +29,7 @@
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>KiyoAppGroup</key><string>$(TeamIdentifierPrefix)io.github.kiyoctl.KiyoDriver</string>
+	<key>KiyoTeamHash</key>
+	<string>$(KIYO_TEAM_HASH)</string>
 </dict>
 </plist>
