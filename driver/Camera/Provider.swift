@@ -37,12 +37,15 @@ final class Grabber: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         }
     }
 
-    /// Films with another camera: restarts the session if it is running.
-    func use(_ s: String) {
+    /// "best" films at 1080p, "fast" at 720p (lighter on USB, CPU and the network).
+    private var quality = "best"
+
+    /// Films with another camera or quality: restarts the session if it is running.
+    func use(_ s: String, quality q: String = "best") {
         queue.async {
-            guard s != self.source else { return }
-            self.source = s
-            klog.notice("source -> \(s.isEmpty ? "kiyo" : s, privacy: .public)")
+            guard s != self.source || q != self.quality else { return }
+            self.source = s; self.quality = q
+            klog.notice("source -> \(s.isEmpty ? "kiyo" : s, privacy: .public) quality=\(q, privacy: .public)")
             if self.session.isRunning { self.session.stopRunning(); self.restart() }
         }
     }
@@ -82,7 +85,8 @@ final class Grabber: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
             self.session.beginConfiguration()
             self.session.inputs.forEach { self.session.removeInput($0) }
             self.session.outputs.forEach { self.session.removeOutput($0) }
-            if self.session.canSetSessionPreset(.hd1920x1080) { self.session.sessionPreset = .hd1920x1080 }
+            let preset: AVCaptureSession.Preset = self.quality == "fast" ? .hd1280x720 : .hd1920x1080
+            if self.session.canSetSessionPreset(preset) { self.session.sessionPreset = preset }
             if self.session.canAddInput(input) { self.session.addInput(input) }
             let out = AVCaptureVideoDataOutput()
             out.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
@@ -157,8 +161,8 @@ final class DeviceSource: NSObject, CMIOExtensionDeviceSource {
         streamSource.fx = fx
         grabber.onFrame = { [weak self] pb in self?.publish(pb) }
         grabber.block(privacy)
-        grabber.use(fx.source)
-        fx.onSource = { [weak self] s in self?.grabber.use(s) }
+        grabber.use(fx.source, quality: fx.quality)
+        fx.onSource = { [weak self] s, q in self?.grabber.use(s, quality: q) }
     }
 
     var availableProperties: Set<CMIOExtensionProperty> { [.deviceTransportType, .deviceModel] }
