@@ -43,6 +43,8 @@ final class Grabber: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     /// True while an app watches Kiyo Pro, so a plug or unplug can re-pick the camera.
     private var wanted = false
     private var using = ""
+    /// Camera IDs that sent no frame in their default (MJPEG) format: film them raw (YUY2) instead.
+    private var raw = Set<String>()
 
     /// Films with another camera or quality: restarts the session if it is running.
     func use(_ s: String, quality q: String = "best") {
@@ -115,9 +117,14 @@ final class Grabber: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
             self.session.sessionPreset = .high   // a 1080p preset left from the last camera would block a smaller one
             self.session.outputs.forEach { self.session.removeOutput($0) }
             if self.session.canAddInput(input) { self.session.addInput(input) }
-            // After the input, so a camera without 1080p (or 720p) takes its best size instead.
-            let preset: AVCaptureSession.Preset = self.quality == "fast" ? .hd1280x720 : .hd1920x1080
-            self.session.sessionPreset = self.session.canSetSessionPreset(preset) ? preset : .high
+            var locked = false
+            if self.raw.contains(cam.uniqueID), let f = cam.rawFormat {
+                locked = cam.lockFormat(f)
+            } else {
+                // After the input, so a camera without 1080p (or 720p) takes its best size instead.
+                let preset: AVCaptureSession.Preset = self.quality == "fast" ? .hd1280x720 : .hd1920x1080
+                self.session.sessionPreset = self.session.canSetSessionPreset(preset) ? preset : .high
+            }
             let out = AVCaptureVideoDataOutput()
             out.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
             out.alwaysDiscardsLateVideoFrames = true
@@ -125,7 +132,17 @@ final class Grabber: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
             if self.session.canAddOutput(out) { self.session.addOutput(out) }
             self.session.commitConfiguration()
             self.session.startRunning()
+            if locked { cam.unlockForConfiguration() }
             klog.notice("session running=\(self.session.isRunning) inputs=\(self.session.inputs.count) outputs=\(self.session.outputs.count)")
+            // No frame in 3 s: the camera may send only damaged MJPEG. Retry once with its raw format.
+            let seen = self.frames, id = cam.uniqueID
+            self.queue.asyncAfter(deadline: .now() + 3) {
+                guard self.wanted, self.using == id, self.frames == seen, !self.raw.contains(id), cam.rawFormat != nil else { return }
+                klog.notice("no frames from \(cam.localizedName, privacy: .public): retrying raw")
+                self.raw.insert(id)
+                if self.session.isRunning { self.session.stopRunning() }
+                self.restart()
+            }
         }
     }
 
