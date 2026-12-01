@@ -43,7 +43,8 @@ final class StudioModel: ObservableObject {
         "0.4: Camera scan shows only the controls your camera has; Fast or Best quality",
         "0.4: Picture badges stay inside the video",
         "Kiyo Pro virtual camera with on-device effects",
-        "Film with any listed camera (APP > Cameras)",
+        "0.4.1: CAMERA tab: pick any camera (USB, built-in, Continuity) to feed Kiyo Pro; TEST and COMPARE panels",
+        "Film with any listed camera (CAMERA > Source)",
         "Backgrounds: blur, scenes, your own file or link",
         "Background gallery: Zoom and Microsoft pictures in one click",
         "Mirror, eye contact, follow me, Screen Coach switches",
@@ -468,6 +469,7 @@ struct StudioView: View {
 
     // CAMERA: the real camera's own controls.
     @ViewBuilder var cameraTab: some View {
+        SourcePanel(m: m)
         SectionHeader(title: m.hwCamera, trailing: "FW \(m.firmware)")
         if m.hw.isEmpty {
             Card { Text("Plug in a Razer Kiyo. kiyoctl talks to it directly, even while other apps use it.")
