@@ -70,6 +70,11 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate, OSSyste
                              ("Straight lens (197)", #selector(straight))] {
             menu.addItem(withTitle: title, action: sel, keyEquivalent: "").target = self
         }
+        let presets = NSMenuItem(title: "Zoom presets", action: nil, keyEquivalent: "")
+        presets.submenu = NSMenu()
+        presets.submenu?.delegate = self
+        presets.submenu?.identifier = NSUserInterfaceItemIdentifier("zoomPresets")
+        menu.addItem(presets)
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Kiyo Studio", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         statusItem.menu = menu
@@ -80,7 +85,10 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate, OSSyste
 
     // Kill switch: the Kiyo Pro camera sends a black "Camera off" picture and closes the real camera.
     // kiyoctl does the switch so it lands in the guard log; without kiyoctl, set the camera directly.
-    func menuNeedsUpdate(_ menu: NSMenu) { showPrivacy(FXLink.read("kpv ") == "on") }
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        if menu.identifier?.rawValue == "zoomPresets" { fillZoomPresets(menu); return }
+        showPrivacy(FXLink.read("kpv ") == "on")
+    }
 
     @objc func privacyClicked() { togglePrivacy(via: "menu") }
 
@@ -132,6 +140,29 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate, OSSyste
     @objc func toggleFrame() { model.fx.frame.toggle() }
     @objc func toggleEyes() { model.fx.eyes.toggle() }
     @objc func clearFX() { let s = model.fx.sharpen; var f = FXSettings(); f.sharpen = s; model.fx = f }
+    @objc func zoomPreset(_ sender: NSMenuItem) {
+        let n = String(sender.tag)
+        DispatchQueue.global().async {
+            let r = Kiyoctl.run(["zoom-preset", n])
+            DispatchQueue.main.async { self.model.message = r.code == 0 ? "Zoom preset \(n)" : r.out; self.model.refreshHardware() }
+        }
+    }
+    /// Fills the Zoom presets submenu from `kiyoctl zoom-preset list` each time it opens.
+    func fillZoomPresets(_ m: NSMenu) {
+        m.removeAllItems()
+        let lines = Kiyoctl.run(["zoom-preset", "list"]).out.split(separator: "\n")
+        for n in 1...5 {
+            // kiyoctl prints saved slots as "N=zoom,pan,tilt".
+            let v = lines.first { $0.hasPrefix("\(n)=") }?.dropFirst(2).split(separator: ",") ?? []
+            let detail = v.isEmpty ? "" : "zoom \(v[0])"
+            let it = NSMenuItem(title: detail.isEmpty ? "Preset \(n)" : "Preset \(n)  (\(detail))", action: #selector(zoomPreset(_:)), keyEquivalent: "")
+            it.tag = n; it.target = self
+            m.addItem(it)
+        }
+        m.addItem(.separator())
+        let tip = NSMenuItem(title: "Save one: kiyoctl zoom-preset N save", action: nil, keyEquivalent: ""); tip.isEnabled = false
+        m.addItem(tip)
+    }
     @objc func straight() { model.setHW("focus-abs", 197) }
 
     // Closing the window keeps the app in the menu bar, so profiles keep re-applying on plug and wake.
