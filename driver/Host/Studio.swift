@@ -664,7 +664,7 @@ struct StudioView: View {
                 }
                 let missing = m.caps.filter { !$0.present }.map(\.name)
                 if !missing.isEmpty {
-                    Text("Unavailable on this camera: " + missing.joined(separator: ", ") + ". Ring light: on/off in EFFECTS > FLASH, level on its dial.")
+                    Text("Unavailable on this camera: " + missing.joined(separator: ", ") + ". Ring light: on/off and level on its dial.")
                         .font(.system(size: 10)).foregroundStyle(Theme.secondary)
                 }
                 if m.caps.isEmpty { Text("Plug in the camera to scan it.").font(.system(size: 10)).foregroundStyle(Theme.secondary) }
@@ -784,15 +784,10 @@ struct StudioView: View {
             }
         }
         default:
-            SectionHeader(title: "Flash", trailing: m.flashOn ? "ON" : "OFF")
+            SectionHeader(title: "Ring light", trailing: "DIAL")
             Card {
-                VStack(alignment: .leading, spacing: 8) {
-                    ToggleRow(title: "Ring light", isOn: Binding(get: { m.flashOn }, set: { want in
-                        if want != m.flashOn { Controller.shared?.togglePrivacy(via: "flash") }
-                    }))
-                    Text("The ring lights whenever the Razer Kiyo films, and Kiyo Pro films with it while any app (this preview too) watches. OFF closes the Razer Kiyo: the ring goes dark and apps see Camera off. Turn the dial on the ring to set its level; the camera takes no level over USB.")
-                        .font(.system(size: 10)).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
-                }
+                Text("Turn the dial on the ring to set its level; click it fully back to switch the ring off. The camera has no USB control for the ring, so the app never turns the camera off to dim it. Camera on/off stays its own switch.")
+                    .font(.system(size: 10)).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
             }
             SectionHeader(title: m.hwCamera, trailing: "FW \(m.firmware)")
         if m.hw.isEmpty {

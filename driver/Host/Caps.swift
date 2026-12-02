@@ -56,7 +56,7 @@ enum Caps {
         out.append(CamCap(id: "focus", name: "Focus", detail: "Auto and manual", present: has("focus-abs")))
         // Not offered by the camera over USB: shown as such, never as a fake control.
         let led = has("led") || has("light")
-        out.append(CamCap(id: "light", name: "Ring light", detail: led ? "UVC light control" : "On/off in FLASH, level on the dial", present: true))
+        out.append(CamCap(id: "light", name: "Ring light", detail: led ? "UVC light control" : "On/off and level on the dial", present: true))
         out.append(CamCap(id: "privacy", name: "Privacy light", detail: "Hardware, on while streaming", present: false))
         out.append(CamCap(id: "gyro", name: "Gyro", detail: "Not exposed", present: false))
         out.append(CamCap(id: "stabilize", name: "Stabilization", detail: "Not exposed", present: false))
