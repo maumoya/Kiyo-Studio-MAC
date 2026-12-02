@@ -203,12 +203,16 @@ enum CheckBench {
         var trace: [Double] = [], fpsT: [Double] = [], cpuT: [Double] = []
         var n = 0
         Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { t in
-            guard c.running || waited >= 15 else { return }
+            let failed = !c.error.isEmpty                      // e.g. no such camera: write the error now, don't hang
+            guard c.running || waited >= 15 || failed else { return }
             n += 1
-            guard n > 7 else { return }                        // 7 s warm-up after the camera starts, not measured
+            guard failed || n > 7 else { return }              // 7 s warm-up after the camera starts, not measured
             fpsT.append(c.fps); cpuT.append(c.cpu)
             if let s = c.result.score { trace.append(s) }
-            guard Double(n - 7) >= secs else { return }
+            guard failed || Double(n - 7) >= secs else { return }
+            if !failed && fpsT.allSatisfy({ $0 == 0 }) {
+                c.error = "No frames from \(cam): is it plugged in and not held by another app?"
+            }
             t.invalidate(); c.stop()
             m.fx.character = saved
             func avg(_ a: [Double]) -> Double { a.isEmpty ? 0 : (a.reduce(0, +) / Double(a.count) * 10).rounded() / 10 }
