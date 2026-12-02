@@ -972,6 +972,71 @@ static int cmd_reset(const Camera *cam) {
     return 0;
 }
 
+/* One-shot auto exposure / auto white balance: let the camera meter once, then hold that result.
+ * Turns auto on, waits until the value stops moving (or `wait_ms` runs out), reads it, turns auto off
+ * and writes the reading back, so the picture stops pumping when someone walks past or a screen changes.
+ * The camera meters only while some app films with it. */
+static long settle(const Camera *cam, const char *name, int wait_ms, int *steady) {
+    long v = 0, last = -1;
+    int same = 0;
+    *steady = 0;
+    for (int t = 0; t < wait_ms; t += 200) {
+        pause_ms(200);
+        if (!get(cam, name, GET_CUR, &v)) return -1;
+        same = (v == last) ? same + 1 : 0;
+        last = v;
+        if (same >= 3 && t >= 600) { *steady = 1; break; } /* four equal readings in a row */
+    }
+    return v;
+}
+
+static int cmd_autolock(const Camera *cam, int wb, int argc, char **argv) {
+    int wait_ms = 2000, json = 0;
+    for (int i = 0; i < argc; i++) {
+        if (!strcmp(argv[i], "--wait") && i + 1 < argc) wait_ms = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--json")) json = 1;
+        else { fprintf(stderr, "kiyoctl: unknown option '%s'\n", argv[i]); return 2; }
+    }
+    if (wait_ms < 200) wait_ms = 200;
+    if (wait_ms > 10000) wait_ms = 10000;
+    const char *mode = wb ? "auto-white-balance-temp" : "auto-exposure-mode";
+    const char *val = wb ? "white-balance-temp" : "exposure-time-abs";
+    long cur, before = 0;
+    if (!get(cam, mode, GET_CUR, &cur) || !get(cam, val, GET_CUR, &before)) {
+        fprintf(stderr, "kiyoctl: this camera has no %s\n", wb ? "white balance control" : "exposure control");
+        return 1;
+    }
+    /* Auto on. Exposure: the camera's own auto mode (its default, else aperture priority 8, else auto 2). */
+    long on = 1;
+    if (!wb) {
+        long def;
+        on = get(cam, mode, GET_DEF, &def) && def != 1 ? def : 8;
+        if (!set(cam, mode, on, 1) && !set(cam, mode, on = (on == 8 ? 2 : 8), 1)) {
+            fprintf(stderr, "kiyoctl: the camera refused auto exposure\n");
+            return 1;
+        }
+    } else if (!set(cam, mode, 1, 0)) return 1;
+    int steady = 0;
+    long v = settle(cam, val, wait_ms, &steady);
+    long g = -1;
+    if (!wb && !get(cam, "gain", GET_CUR, &g)) g = -1;
+    /* Hold it: auto off, the metered value written back as the manual value. */
+    int ok = set(cam, mode, wb ? 0 : 1, 0) && v >= 0 && set(cam, val, v, 0);
+    if (ok && g >= 0) set(cam, "gain", g, 1);
+    if (json) {
+        printf("{\"locked\":%s,\"control\":\"%s\",\"before\":%ld,\"value\":%ld,\"steady\":%s", ok ? "true" : "false",
+               val, before, v, steady ? "true" : "false");
+        if (g >= 0) printf(",\"gain\":%ld", g);
+        printf("}\n");
+    } else if (ok) {
+        if (wb) printf("white balance locked at %ld K%s\n", v, steady ? "" : " (still moving: is an app filming?)");
+        else printf("exposure locked at %ld (%.1f ms)%s%s\n", v, v / 10.0, g >= 0 ? ", gain held" : "",
+                    steady ? "" : " (still moving: is an app filming?)");
+        printf("undo: kiyoctl set %s %ld\n", mode, wb ? 1L : on);
+    }
+    return ok ? 0 : 1;
+}
+
 static int cmd_preset(const Camera *cam, const char *name) {
     if (!strcmp(name, "screen")) {
         /* Filming a monitor or laptop screen: auto exposure blows the text out into a glow. */
@@ -1957,6 +2022,8 @@ static void usage(void) {
         "  kiyoctl razer <setting> <v>  Kiyo Pro Ultra only: mirror, denoise-3d, denoise-2d, metering,\n"
         "                               ev, iso, shutter, face-focus, tracking, lens-correction,\n"
         "                               save-to-camera --yes (settings memory, never firmware)\n"
+        "  kiyoctl autoexpose [--wait ms]  one-shot exposure: meter once, then hold it (no pumping)\n"
+        "  kiyoctl autowb [--wait ms]   one-shot white balance: meter once, then hold the colour\n"
         "  kiyoctl preset screen        filming a monitor: short manual exposure, no glow\n"
         "  kiyoctl preset default       everything back to the camera's defaults\n"
         "  kiyoctl save [file]          write the current settings (default ~/.kiyoctl)\n"
@@ -2032,6 +2099,8 @@ int main(int argc, char **argv) {
         return cmd_autofocus(cam, x && !strcmp(x, "--score") && y ? y : def);
     }
     if (!strcmp(cmd, "preset") && x) return cmd_preset(cam, x);
+    if (!strcmp(cmd, "autoexpose")) return cmd_autolock(cam, 0, argc - a, argv + a);
+    if (!strcmp(cmd, "autowb")) return cmd_autolock(cam, 1, argc - a, argv + a);
     if (!strcmp(cmd, "info")) return cmd_info(cam);
     if (!strcmp(cmd, "pantilt")) return cmd_pantilt(cam, x, y);
     if (!strcmp(cmd, "fov")) return cmd_fov(cam, x);
