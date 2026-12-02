@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- CHECK: the ASUS USB2.0 webcam now reads (0 → 7.3 fps): a camera that sends no frame in 2.5 s is reopened in its raw (YUY2) format, as on TEST. The 720p preset falls back to High where a camera lacks it.
+- CHECK: one missed face frame no longer blanks the score (only a gap over 2 s does). The bench also writes frames with a face, mean brightness, frame size and device format.
 - CAMERA › CAMERAS: TEST and COMPARE now sit under the camera list on one screen (sub-tabs 4 → 2: CAMERAS, CAPABILITIES).
 - CHECK bench: a missing camera or one sending no frames now writes an error at once (was: hung, or 0 fps with no error).
 - LOOK AGE (STYLE skin metrics): new estimate from Apple Vision's image feature print of a level face crop plus a small linear read-out fitted on FairFace (CC BY 4.0). Held-out error: 13.7 → 7.5 years MAE (10,801 faces). OS frameworks only, no model file; frames stay in memory. Bench: `extras/age-bench`.
