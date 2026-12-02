@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kiyo Studio: Razer Kiyo driver and camera settings for Mac</title>
+<meta name="description" content="Free, open-source Razer Kiyo driver for Mac: focus, exposure, white balance and zoom, a fix for the Kiyo's blurry focus, and a real Mac camera driver with on-device effects. No Razer Synapse needed.">
+<link rel="canonical" href="https://maumoya.github.io/Kiyo-Studio-MAC/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Kiyo Studio: Razer Kiyo driver and camera settings for Mac">
+<meta property="og:description" content="Focus, exposure, white balance and zoom for the Razer Kiyo on macOS. Free, MIT, no data collected.">
+<meta property="og:url" content="https://maumoya.github.io/Kiyo-Studio-MAC/">
+<meta property="og:image" content="https://maumoya.github.io/Kiyo-Studio-MAC/img/studio-camera.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#000000">
+<style>
+:root{--bg:#000;--panel:#0d0d0d;--line:#222;--ink:#fff;--mute:#bbb;--brand:#4ade2f;--brand2:#28aadc}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--mute);font:18px/1.65 Roboto,"Helvetica Neue",-apple-system,BlinkMacSystemFont,Arial,sans-serif}
+main{max-width:1100px;margin:0 auto;padding:0 24px 72px}
+a{color:var(--brand);text-decoration:none}a:hover{text-decoration:underline}
+.top{position:sticky;top:0;z-index:5;background:rgba(0,0,0,.92);border-bottom:1px solid var(--line);backdrop-filter:blur(6px)}
+.top div{max-width:1100px;margin:0 auto;padding:12px 24px;display:flex;gap:22px;align-items:center}
+.top b{color:var(--ink);letter-spacing:.12em;text-transform:uppercase;font-size:15px;margin-right:auto}
+.top b i{color:var(--brand);font-style:normal}
+.top a{color:var(--mute);font-size:14px;text-transform:uppercase;letter-spacing:.08em}.top a:hover{color:var(--brand);text-decoration:none}
+header{padding:96px 0 64px;text-align:center;background:radial-gradient(ellipse at 50% 0,rgba(74,222,47,.16),transparent 60%)}
+h1,h2,h3{font-family:"Titillium Web","Helvetica Neue",Arial,sans-serif;color:var(--ink);text-transform:uppercase;letter-spacing:.02em}
+h1{font-size:clamp(34px,6vw,72px);line-height:1.05;margin:0 0 22px;font-weight:700}
+h1 em{color:var(--brand);font-style:normal}
+h2{font-size:clamp(26px,3.4vw,40px);margin:96px 0 20px;font-weight:700}
+h2::after{content:"";display:block;width:56px;height:3px;background:var(--brand);margin-top:12px}
+h3{font-size:20px;margin:0 0 8px}
+.lede{font-size:20px;max-width:720px;margin:0 auto 34px}
+.cta{display:flex;gap:14px;justify-content:center;flex-wrap:wrap}
+.btn{display:inline-block;padding:14px 30px;border-radius:3px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;font-size:15px;border:1px solid var(--brand);color:var(--brand)}
+.btn:hover{text-decoration:none;background:rgba(74,222,47,.1)}
+.btn.primary{background:var(--brand);color:#000}.btn.primary:hover{background:#6af04f}
+.badges{margin-top:20px;font-size:14px}
+.rows{display:flex;flex-direction:column;gap:72px;margin-top:24px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:48px;align-items:center}
+.row:nth-child(even) figure{order:2}
+.row p{margin:0 0 12px}
+.more{font-weight:700;text-transform:uppercase;font-size:14px;letter-spacing:.08em}
+@media (max-width:760px){.row{grid-template-columns:1fr;gap:20px}.row:nth-child(even) figure{order:0}.top a.hide{display:none}}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:2px;background:var(--line);border:1px solid var(--line)}
+.card{background:var(--panel);padding:26px}
+.card h3{font-size:17px}.card h3::before{content:"";display:inline-block;width:8px;height:8px;background:var(--brand);margin-right:10px;vertical-align:middle}
+.card p{margin:0;font-size:16px}
+figure{margin:0}
+figure img{width:100%;border-radius:4px;border:1px solid var(--line);display:block;box-shadow:0 0 0 1px rgba(74,222,47,.08),0 24px 60px rgba(0,0,0,.6)}
+figcaption{font-size:14px;margin-top:8px}
+pre{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--brand);border-radius:3px;padding:14px 16px;overflow-x:auto;font-size:14px;color:var(--ink)}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink)}
+.note{border-left:3px solid var(--brand2);padding:12px 16px;background:var(--panel);border-radius:0 3px 3px 0}
+details{background:var(--panel);border:1px solid var(--line);border-radius:3px;padding:16px 20px;margin-bottom:8px}
+details[open]{border-color:#2f4a28}
+summary{cursor:pointer;font-weight:700;color:var(--ink)}summary::marker{color:var(--brand)}
+details p{margin:10px 0 0}
+footer{font-size:14px;text-align:center;margin-top:96px;padding-top:28px;border-top:1px solid var(--line)}
+</style>
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Kiyo Studio","operatingSystem":"macOS","applicationCategory":"UtilitiesApplication","license":"https://opensource.org/license/mit","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"url":"https://maumoya.github.io/Kiyo-Studio-MAC/","codeRepository":"https://github.com/maumoya/Kiyo-Studio-MAC","author":{"@type":"Person","name":"Mauricio Alonso Moya Tapia"}}
+</script>
+</head>
+<body>
+<nav class="top"><div><b>Kiyo <i>Studio</i></b><a class="hide" href="#features">Features</a><a class="hide" href="#install">Install</a><a href="#faq">FAQ</a><a href="https://github.com/maumoya/Kiyo-Studio-MAC">GitHub</a></div></nav>
+<main>
+<header>
+  <h1>Razer Kiyo on a Mac,<br><em>finally in focus</em></h1>
+  <p class="lede">Razer ships no Mac software for the Kiyo, so on macOS it is stuck on auto everything. Kiyo Studio gives you focus, exposure, white balance and zoom, fixes the Kiyo's blurry, crooked focus, and adds a real Mac camera driver with on-device effects.</p>
+  <div class="cta">
+    <a class="btn primary" href="#install">Get started</a>
+    <a class="btn" href="https://github.com/maumoya/Kiyo-Studio-MAC">Source on GitHub</a>
+    <a class="btn" href="https://github.com/maumoya/Kiyo-Studio-MAC/releases">Releases</a>
+  </div>
+  <p class="badges" id="versions"><b>Versions available:</b> <a href="https://github.com/maumoya/Kiyo-Studio-MAC">Mac</a> &middot; <a href="https://github.com/maumoya/Kiyo-Studio-WIN">Windows</a> (in development) &middot; iOS (coming soon)</p>
+  <p class="badges">Free &middot; MIT license &middot; no tracking, no data collected &middot; Apple silicon and Intel &middot; not affiliated with Razer</p>
+</header>
+
+<section class="grid" aria-label="What it does">
+  <div class="card"><h3>Every camera control</h3><p>Focus, exposure, gain, white balance, brightness, contrast, saturation, sharpness, gamma, hue, backlight, zoom and 50/60 Hz flicker.</p></div>
+  <div class="card"><h3>Sharp, straight focus</h3><p><code>kiyoctl straight</code> seats the Kiyo's floating lens and checks a 3&times;3 sharpness grid, so one side is no longer soft.</p></div>
+  <div class="card"><h3>Works while you're on a call</h3><p>Change settings while Zoom, Teams, Meet, FaceTime, OBS or Chrome is using the camera. A watcher puts them back after a replug.</p></div>
+  <div class="card"><h3>A real Mac camera driver</h3><p>Kiyo Studio's virtual camera is a CoreMediaIO system extension (no kernel extension) any app can pick, with effects that run on the Mac.</p></div>
+  <div class="card"><h3>Privacy switch and allow-list</h3><p>Turn the camera off for every app at once, and choose which apps may use it. Camera frames never leave the Mac.</p></div>
+  <div class="card"><h3>Any UVC webcam</h3><p>Built and measured on the Razer Kiyo; most other USB (UVC) webcams work with the same controls.</p></div>
+</section>
+
+<h2>Measured, not promised</h2>
+<figure>
+  <img src="img/result-card.svg" alt="10 of 10 live checks pass on a Razer Kiyo; the focus move landed on target 3 of 3 times in 7.8 seconds; 15 camera controls; measured 2026-11-29">
+  <figcaption>Live checks on a Razer Kiyo (USB id 1532:0e03), macOS 27, Apple silicon. Full numbers in the <a href="https://github.com/maumoya/Kiyo-Studio-MAC#results-measured-2026-11-29">README</a>.</figcaption>
+</figure>
+
+<h2 id="features">What the app does</h2>
+<div class="rows">
+  <div class="row"><figure><img src="img/studio-camera.png" alt="Kiyo Studio CAMERA tab: pick the physical camera that feeds the virtual camera" loading="lazy"></figure>
+    <div><h3>Your camera, upgraded for every app</h3><p>Kiyo Studio adds a virtual camera that Zoom, Teams, Meet, FaceTime, OBS and Chrome can pick. Choose any physical camera as its source; the effects run on your Mac.</p><p>Background blur, portrait bokeh, colour looks from your own <code>.cube</code> LUT files, frame overlays and presets.</p><a class="more" href="#install">Get started &rsaquo;</a></div></div>
+  <div class="row"><figure><img src="img/studio-test.png" alt="Kiyo Studio Test tab on a Razer Kiyo: 30 fps, 0 drops, 1920x1080 and a quality score" loading="lazy"></figure>
+    <div><h3>Full control, measured live</h3><p>Focus, exposure, gain, white balance, zoom and every other UVC control, even while another app uses the camera. The Test tab shows live fps, dropped frames and a quality score.</p><a class="more" href="#install">Get started &rsaquo;</a></div></div>
+  <div class="row"><figure><img src="img/studio-check.png" alt="Kiyo Studio CHECK tab: pick a call window and run an analysis" loading="lazy"></figure>
+    <div><h3>Check who is on the call</h3><p>The Check tab looks at a face in a call window (skin pulse, blinks, blend seams, lighting) and gives a live score. It runs on the Mac only and is a heuristic, never proof.</p><a class="more" href="#faq">Learn more &rsaquo;</a></div></div>
+</div>
+<p class="badges" style="margin-top:28px">Real app screenshots; the picture area is a drawn demo picture, never a camera frame.</p>
+
+<h2 id="install">Install</h2>
+<h3>kiyoctl (camera settings), one line</h3>
+<p>Needs the Xcode command line tools (<code>xcode-select --install</code>) and, to check the release signature, <code>brew install slsa-verifier</code>. Read <a href="https://github.com/maumoya/Kiyo-Studio-MAC/blob/main/TERMS.md">TERMS.md</a> first; nothing installs until you accept it.</p>
+<pre><code>curl -fsSL https://raw.githubusercontent.com/maumoya/Kiyo-Studio-MAC/main/scripts/install.sh | sh</code></pre>
+<p>Or from source: <code>git clone https://github.com/maumoya/Kiyo-Studio-MAC &amp;&amp; cd Kiyo-Studio-MAC &amp;&amp; make &amp;&amp; sudo make install</code></p>
+<h3>Kiyo Studio (the Mac app and virtual camera)</h3>
+<p class="note">There is no signed, notarized download of the app yet. Today you build it with Xcode (macOS 14 or later): <code>cd driver &amp;&amp; python3 genproj.py &amp;&amp; ./build.sh</code>, then open <code>KiyoDriver.app</code> and click <b>INSTALL</b>. Watch the <a href="https://github.com/maumoya/Kiyo-Studio-MAC/releases">Releases</a> page for the one-click download.</p>
+
+<h2 id="faq">FAQ</h2>
+<details><summary>Does the Razer Kiyo need a driver on Mac?</summary><p>Not to show a picture: the Kiyo is a standard USB (UVC) webcam and works in FaceTime, Zoom, Teams, OBS and Chrome. What macOS lacks is a way to change its settings. kiyoctl is that missing piece.</p></details>
+<details><summary>Is there Razer Synapse for Mac for the Kiyo?</summary><p>No. Razer Synapse does not offer Kiyo camera settings on macOS. Kiyo Studio and kiyoctl give you the same controls.</p></details>
+<details><summary>Why is my Razer Kiyo blurry on a Mac?</summary><p>Auto focus hunts, and the Kiyo's floating lens can sit crooked so one side is soft. Run <code>kiyoctl straight</code> to seat it, or <code>kiyoctl autofocus</code> to find the sharpest focus and lock it.</p></details>
+<details><summary>How do I turn off auto focus or auto exposure?</summary><p><code>kiyoctl focus 197</code> turns auto focus off and sets the focus. <code>kiyoctl set auto-exposure-mode 1</code> turns auto exposure off. <code>kiyoctl save</code> keeps your settings.</p></details>
+<details><summary>Does it work with the Kiyo Pro, Kiyo X or other webcams?</summary><p>It works with most USB (UVC) webcams. The focus fixes are measured on the original Razer Kiyo; the Kiyo Pro and Kiyo X are UVC cameras too but are not measured yet. Reports are welcome in GitHub issues.</p></details>
+<details><summary>Which Macs and macOS versions?</summary><p>kiyoctl runs on macOS 10.13 and later, Apple silicon and Intel. The app needs macOS 14 or later. Tested so far on macOS 27, Apple silicon.</p></details>
+<details><summary>Is it safe? Does it collect data?</summary><p>It is open source (MIT), sends nothing over the network, collects no data and never touches the camera's firmware. kiyoctl needs no admin rights. Releases carry signed SLSA provenance that the installer checks.</p></details>
+<details><summary>Can it tell if someone in my call is a deepfake?</summary><p>The CHECK tab gives a live score with the signs behind it (skin pulse, blinks, blend seams, lighting). It runs on the Mac only and is a heuristic, never proof.</p></details>
+<details><summary>Is it from Razer?</summary><p>No. It is an independent open-source project, not affiliated with or endorsed by Razer Inc. Razer keeps the rights to its names.</p></details>
+<details><summary>How do I uninstall it?</summary><p>In the app, click <b>UNINSTALL ALL</b>. For kiyoctl, run <code>sudo make uninstall</code> and <code>make uninstall-data</code>.</p></details>
+
+<footer>
+  Kiyo Studio by Mauricio Alonso Moya Tapia &middot; MIT license &middot; <a href="https://github.com/maumoya/Kiyo-Studio-MAC">GitHub</a> &middot; <a href="https://github.com/maumoya/Kiyo-Studio-MAC/blob/main/SECURITY.md">Security</a> &middot; Razer and Kiyo are trademarks of Razer Inc.
+</footer>
+</main>
+</body>
+</html>
