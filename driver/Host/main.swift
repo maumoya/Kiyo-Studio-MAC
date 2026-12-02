@@ -14,6 +14,8 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate, OSSyste
     var window: NSWindow!
     var model: StudioModel!
     var statusItem: NSStatusItem!
+    var statusMenu: NSMenu!
+    var popover: NSPopover?
     var privacyItem: NSMenuItem!
     var hotKey: EventHotKeyRef?
     var quitWhenDone = false
@@ -50,6 +52,8 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate, OSSyste
         window.center()
         if !args.contains("--background") { showWindow() }
         setupMenuBar()
+        // `--popover` opens the menu-bar popover at launch (for screenshots and checks).
+        if args.contains("--popover") { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.statusClicked() } }
         autoUpgrade()
         model.startDailyUpdateCheck()
     }
@@ -84,7 +88,11 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate, OSSyste
         menu.addItem(presets)
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Kiyo Studio", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        statusItem.menu = menu
+        // Left click: quick popover (profiles + common sliders). Right or Control-click: this menu.
+        statusMenu = menu
+        statusItem.button?.target = self
+        statusItem.button?.action = #selector(statusClicked)
+        statusItem.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         Controller.shared = self
         registerHotKey()
         showPrivacy(FXLink.read("kpv ") == "on")
@@ -147,6 +155,30 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate, OSSyste
         }
         togglePrivacy(via: via)
         return on ? "camera on" : "camera off"
+    }
+
+    @objc func statusClicked() {
+        let e = NSApp.currentEvent
+        if e?.type == .rightMouseUp || e?.modifierFlags.contains(.control) == true || model == nil {
+            popover?.performClose(nil)
+            statusItem.menu = statusMenu
+            statusItem.button?.performClick(nil)   // shows the menu
+            statusItem.menu = nil
+            return
+        }
+        if let p = popover, p.isShown { p.performClose(nil); return }
+        let p = popover ?? {
+            let p = NSPopover()
+            p.behavior = .transient
+            p.appearance = NSAppearance(named: .darkAqua)
+            p.contentViewController = NSHostingController(rootView: QuickPanel(m: model,
+                open: { [weak self] in self?.popover?.performClose(nil); self?.showWindow() },
+                privacy: { [weak self] in self?.togglePrivacy(via: "popover") }))
+            popover = p
+            return p
+        }()
+        model.refreshHardware()
+        if let b = statusItem.button { p.show(relativeTo: b.bounds, of: b, preferredEdge: .minY) }
     }
 
     func togglePrivacy(via: String) {
@@ -354,3 +386,55 @@ let controller = Controller()
 app.delegate = controller
 app.setActivationPolicy(.regular)
 app.run()
+
+
+/// Menu-bar popover: the profiles and the sliders people change most, one click from the menu bar.
+struct QuickPanel: View {
+    @ObservedObject var m: StudioModel
+    var open: () -> Void
+    var privacy: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("KIYO STUDIO").font(.system(size: 11, weight: .heavy)).tracking(2).foregroundStyle(Theme.neon)
+                Spacer()
+                Button(m.flashOn ? "CAMERA OFF" : "CAMERA ON", action: privacy)
+                    .buttonStyle(OutlineButtonStyle(color: m.flashOn ? Theme.danger : Theme.neon))
+            }
+            Text("PROFILE").font(.system(size: 9, weight: .bold)).tracking(1).foregroundStyle(Theme.secondary)
+            FlowRow(m.profiles.isEmpty ? [m.profile] : m.profiles) { p in
+                Button(p) { m.switchProfile(p) }
+                    .buttonStyle(OutlineButtonStyle(color: p == m.profile ? Theme.glow : Theme.secondary))
+            }
+            NeonSlider(title: "Exposure", value: $m.fx.exposure, range: -1...1, displayValue: String(format: "%+.2f EV", m.fx.exposure))
+            NeonSlider(title: "Brightness", value: $m.fx.brightness, range: -0.3...0.3, displayValue: String(format: "%+.2f", m.fx.brightness))
+            NeonSlider(title: "Warmth", value: $m.fx.warmth, range: -1...1, displayValue: String(format: "%+.2f", m.fx.warmth))
+            if let z = m.hw["zoom-abs"], let lo = z.min, let hi = z.max, hi > lo {
+                NeonSlider(title: "Zoom", value: m.hwBinding("zoom-abs"), range: Double(lo)...Double(hi), displayValue: "\(z.value)")
+            }
+            HStack {
+                Toggle("Mirror", isOn: $m.fx.mirror)
+                Toggle("Blur", isOn: Binding(get: { m.fx.bg == "blur" }, set: { m.fx.bg = $0 ? "blur" : "none" }))
+                Spacer()
+                Button("OPEN STUDIO", action: open).buttonStyle(OutlineButtonStyle())
+            }.toggleStyle(.checkbox).font(.system(size: 11))
+        }
+        .padding(16)
+        .frame(width: 300)
+        .background(Theme.canvas)
+    }
+}
+
+/// Simple wrapping row for a few short buttons.
+struct FlowRow<Content: View>: View {
+    let items: [String]
+    let content: (String) -> Content
+    init(_ items: [String], @ViewBuilder content: @escaping (String) -> Content) { self.items = items; self.content = content }
+    var body: some View {
+        let rows = stride(from: 0, to: items.count, by: 3).map { Array(items[$0..<min($0 + 3, items.count)]) }
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(rows, id: \.self) { r in HStack(spacing: 6) { ForEach(r, id: \.self) { content($0) } } }
+        }
+    }
+}
