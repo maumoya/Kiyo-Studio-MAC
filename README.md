@@ -101,8 +101,10 @@ sudo make install    # shows TERMS.md and asks you to type OK, then copies both 
 For a script, read TERMS.md once, then `sudo make install ACCEPT_TERMS=1`. Without OK or `ACCEPT_TERMS=1`
 nothing is copied.
 
-One line, also to update later (checks the release zip against its signed SLSA provenance, then builds and runs
-`make install`; `--check` only says whether an update is out):
+One line, also to update later (checks the release zip against its signed SLSA provenance with
+[slsa-verifier](https://github.com/slsa-framework/slsa-verifier) (`brew install slsa-verifier`), then builds
+and runs `make install`; it stops if slsa-verifier is missing unless you set `ALLOW_UNVERIFIED=1`; `--check`
+only says whether an update is out):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/maumoya/Kiyo-Studio-MAC/main/scripts/install.sh | sh
