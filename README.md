@@ -224,7 +224,9 @@ effects.
 Honest limits: a turned-away app gets no camera at all (one picture goes to every app, so there is no black
 picture for just one of them). The bypass warning cannot fire while apps use both cameras at once. The
 setting watch cannot tell who made a change, and auto-driven settings (focus, exposure, white balance on
-auto) are skipped. Any program running as you can change the allow-list; the guard logs every change.
+auto) are skipped. Any program running as you can change the allow-list or the kill switch, and a
+program that signs itself can claim a listed app's ID; the guard logs every change (`allow-list-changed`,
+`kill-switch-changed`). macOS Camera permission stays the real gate.
 The signature check catches damaged and casually re-signed copies; someone who rebuilds the app can also
 remove the check, so it is not copy protection.
 
