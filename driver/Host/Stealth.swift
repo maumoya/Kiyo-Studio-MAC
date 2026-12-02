@@ -26,9 +26,12 @@ final class StealthGuard: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
     @Published var denied = false
 
     // Options
-    @Published var intervalSec = 30.0      // periodic snapshot while armed (0 = only on triggers)
+    @Published var motion = true           // capture when the scene moves (the main trigger)
+    @Published var sensitivity = 0.5       // 0 = only big moves … 1 = twitchy
+    @Published var intervalSec = 0.0       // extra periodic snapshot while armed (0 = motion/triggers only)
     @Published var onWakeUnlock = true     // snap on wake and on unlock
     @Published var keepAwake = true        // keep the system awake (display may sleep) so it keeps watching
+    @Published var moved = 0               // motion-triggered captures this session
 
     let folder: URL = {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
@@ -41,6 +44,10 @@ final class StealthGuard: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
     private let q = DispatchQueue(label: "kiyo.stealth.capture")
     private let ci = CIContext(options: [.cacheIntermediates: false])
     private var want = false
+    private var byMotion = false           // the pending capture was triggered by motion
+    private var lastGrid: [Float]?         // coarse luma grid of the previous analysed frame
+    private var lastMotionCheck = Date.distantPast
+    private var lastMotionShot = Date.distantPast
     private var timer: Timer?
     private var assertion: IOPMAssertionID = 0
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
@@ -76,6 +83,7 @@ final class StealthGuard: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
             out.setSampleBufferDelegate(self, queue: self.q)
             if self.session.canAddOutput(out) { self.session.addOutput(out) }
             self.session.commitConfiguration()
+            self.lastGrid = nil            // start motion detection fresh
             self.session.startRunning()
             let ok = self.session.isRunning
             DispatchQueue.main.async {
@@ -136,8 +144,11 @@ final class StealthGuard: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sb: CMSampleBuffer, from connection: AVCaptureConnection) {
-        guard want, let px = CMSampleBufferGetImageBuffer(sb) else { return }
+        guard let px = CMSampleBufferGetImageBuffer(sb) else { return }
+        if motion, !want { detectMotion(px) }       // may raise `want` with byMotion = true
+        guard want else { return }
         want = false
+        let wasMotion = byMotion; byMotion = false
         let img = CIImage(cvPixelBuffer: px)
         guard let cg = ci.createCGImage(img, from: img.extent) else { return }
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd_HH-mm-ss"
@@ -150,8 +161,45 @@ final class StealthGuard: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
         let pretty = DateFormatter(); pretty.dateFormat = "HH:mm:ss"
         DispatchQueue.main.async {
             self.shots += 1
+            if wasMotion { self.moved += 1 }
             self.lastShot = shot
             self.lastAt = pretty.string(from: Date())
+        }
+    }
+
+    /// Cheap frame-to-frame motion test on the capture queue: samples a coarse luma grid straight from
+    /// the BGRA buffer (~6 Hz, a few hundred points) and raises `want` when the mean change crosses the
+    /// sensitivity threshold. No capture while the scene is still, so an empty room writes almost nothing.
+    private func detectMotion(_ px: CVPixelBuffer) {
+        let now = Date()
+        guard now.timeIntervalSince(lastMotionCheck) >= 0.15 else { return }
+        lastMotionCheck = now
+        CVPixelBufferLockBaseAddress(px, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(px, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(px) else { return }
+        let w = CVPixelBufferGetWidth(px), h = CVPixelBufferGetHeight(px)
+        let row = CVPixelBufferGetBytesPerRow(px)
+        let gw = 24, gh = 14
+        let p = base.assumingMemoryBound(to: UInt8.self)
+        var grid = [Float](repeating: 0, count: gw * gh)
+        for gy in 0..<gh {
+            let y = (gy * h) / gh + h / (gh * 2)
+            for gx in 0..<gw {
+                let x = (gx * w) / gw + w / (gw * 2)
+                let o = y * row + x * 4                       // BGRA
+                grid[gy * gw + gx] = 0.114 * Float(p[o]) + 0.587 * Float(p[o + 1]) + 0.299 * Float(p[o + 2])
+            }
+        }
+        defer { lastGrid = grid }
+        guard let prev = lastGrid else { return }
+        var diff: Float = 0
+        for i in 0..<grid.count { diff += abs(grid[i] - prev[i]) }
+        diff /= Float(grid.count)                             // mean luma change, 0…255
+        let threshold = 3 + (1 - Float(sensitivity)) * 12     // twitchy ~3 … calm ~15
+        if diff >= threshold, now.timeIntervalSince(lastMotionShot) >= 1.5 {
+            lastMotionShot = now
+            byMotion = true
+            want = true
         }
     }
 }
@@ -164,13 +212,13 @@ struct StealthPanel: View {
         SectionHeader(title: "Stealth · Guard mode")
         Card {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Arm the Mac as a local security camera. It saves a photo of whoever is at the keyboard — on wake, on unlock and on a timer — to this Mac only. No cloud, no upload.")
+                Text("Arm the Mac as a local security camera. While it is idle it watches, and saves a full-HD photo only when something moves — plus on wake and unlock. Still scene, nothing written. This Mac only: no cloud, no upload.")
                     .font(.system(size: 11)).foregroundStyle(Theme.text)
 
-                // Honest limit, up front.
+                // Honest limit, up front — the owner asked for the light off; here is the real story.
                 HStack(alignment: .top, spacing: 6) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.system(size: 11))
-                    Text("The camera's indicator light is wired to the sensor in hardware and cannot be turned off in software. Guard mode records evidence and deters — it does not hide that the camera is on.")
+                    Text("No software can turn the capture light off. On the Razer Kiyo the ring lights whenever it films (level is the physical dial — turn it to minimum for discretion); the Mac's built-in camera forces its green dot on in hardware. Guard mode records evidence and deters — it cannot film unseen.")
                         .font(.system(size: 10)).foregroundStyle(Theme.secondary)
                 }
 
@@ -182,14 +230,24 @@ struct StealthPanel: View {
                     Spacer()
                 }
 
+                Toggle(isOn: $g.motion) { Text("Capture when something moves").font(.system(size: 11)) }
+                    .toggleStyle(.switch).disabled(g.armed)
+                if g.motion {
+                    HStack {
+                        Text("Sensitivity").font(.system(size: 11)).foregroundStyle(Theme.text)
+                        Slider(value: $g.sensitivity, in: 0...1).frame(width: 150).disabled(g.armed)
+                        Text(g.sensitivity > 0.66 ? "high" : g.sensitivity < 0.33 ? "low" : "medium")
+                            .font(.system(size: 10, design: .monospaced)).foregroundStyle(Theme.neon)
+                    }
+                }
                 Toggle(isOn: $g.onWakeUnlock) { Text("Snap on wake and unlock").font(.system(size: 11)) }
                     .toggleStyle(.switch).disabled(g.armed)
                 Toggle(isOn: $g.keepAwake) { Text("Keep watching after the screen sleeps").font(.system(size: 11)) }
                     .toggleStyle(.switch).disabled(g.armed)
                 HStack {
-                    Text("Every").font(.system(size: 11)).foregroundStyle(Theme.text)
+                    Text("Also every").font(.system(size: 11)).foregroundStyle(Theme.text)
                     Slider(value: $g.intervalSec, in: 0...120, step: 5).frame(width: 150).disabled(g.armed)
-                    Text(g.intervalSec < 1 ? "triggers only" : "\(Int(g.intervalSec)) s").font(.system(size: 10, design: .monospaced)).foregroundStyle(Theme.neon)
+                    Text(g.intervalSec < 1 ? "off" : "\(Int(g.intervalSec)) s").font(.system(size: 10, design: .monospaced)).foregroundStyle(Theme.neon)
                 }
 
                 HStack(spacing: 12) {
@@ -202,7 +260,7 @@ struct StealthPanel: View {
                             .overlay(Text("no shot yet").font(.system(size: 9)).foregroundStyle(Theme.secondary))
                     }
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("\(g.shots) this session · \(g.count) saved").font(.system(size: 11)).foregroundStyle(Theme.text)
+                        Text("\(g.shots) this session · \(g.moved) on motion · \(g.count) saved").font(.system(size: 11)).foregroundStyle(Theme.text)
                         if !g.lastAt.isEmpty { Text("last at \(g.lastAt)").font(.system(size: 10, design: .monospaced)).foregroundStyle(Theme.secondary) }
                     }
                     Spacer()
