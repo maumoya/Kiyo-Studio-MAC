@@ -3,6 +3,7 @@
 import SwiftUI
 import AppKit
 import ServiceManagement
+import UniformTypeIdentifiers
 
 /// Hardware controls shown in the CAMERA tab, in this order.
 let hwControls: [(key: String, label: String)] = [
@@ -29,6 +30,7 @@ final class StudioModel: ObservableObject {
     @Published var profile = "Default"
     @Published var profiles: [String] = []
     @Published var message = ""
+    @Published var flashOn = FXLink.read("kpv ") != "on"   // ring light lit = the real Kiyo is filming
     @Published var launchAtLogin = SMAppService.mainApp.status == .enabled
     @Published var tab = "CAMERA"
     @Published var needsRestart = false
@@ -246,6 +248,40 @@ final class StudioModel: ObservableObject {
         if p.runModal() == .OK, let u = p.url { useMedia(u) }
     }
 
+    /// Imports a .cube 3D colour LUT: validates it, copies it into the shared folder, and turns it on.
+    func useLUT(_ src: URL) {
+        guard let dir = SharedMedia.folder else { message = "The shared folder is missing. Reinstall Kiyo Studio."; return }
+        let fm = FileManager.default
+        do {
+            guard src.pathExtension.lowercased() == "cube" else { message = "Pick a .cube LUT file."; return }
+            guard let text = try? String(contentsOf: src, encoding: .utf8), CubeLUT.parse(text) != nil else {
+                message = "That .cube file is not a usable 3D LUT (needs LUT_3D_SIZE 2–64 and matching RGB rows)."; return
+            }
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o755])
+            try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path)
+            let stamp = String(Int(Date().timeIntervalSince1970))
+            let name = "lut-\(stamp).cube"
+            for old in (try? fm.contentsOfDirectory(atPath: dir.path)) ?? [] where old.hasPrefix("lut-") {
+                try? fm.removeItem(at: dir.appendingPathComponent(old))
+            }
+            let dst = dir.appendingPathComponent(name)
+            try fm.copyItem(at: src, to: dst)
+            try fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: dst.path)
+            fx.lut = "\(name)?\(stamp)"
+            message = "LUT set: \(src.lastPathComponent)"
+        } catch { message = "Could not use that LUT: \(error.localizedDescription)" }
+    }
+
+    func chooseLUT() {
+        let p = NSOpenPanel()
+        p.allowedContentTypes = [UTType(filenameExtension: "cube") ?? .data]
+        p.allowsMultipleSelection = false
+        if p.runModal() == .OK, let u = p.url { useLUT(u) }
+    }
+
+    /// Turns the imported LUT off (keeps the file so it can be re-enabled is not needed — clears the setting).
+    func clearLUT() { fx.lut = "" }
+
     /// Downloads a picture or video from a link you paste (for example from the Zoom or Microsoft gallery).
     func downloadMedia() {
         guard let url = URL(string: mediaLink.trimmingCharacters(in: .whitespaces)), url.scheme == "https" else {
@@ -357,6 +393,7 @@ final class StudioModel: ObservableObject {
         if fx.skinView != "off" { e.append(ActiveFX(label: "SKIN VIEW", tab: "STYLE") { $0.skinView = "off" }) }
         if fx.overlay != "none" { e.append(ActiveFX(label: "\(fx.overlay.uppercased()) FRAME", tab: "STYLE") { $0.overlay = "none" }) }
         if fx.skinMetrics { e.append(ActiveFX(label: "SKIN METRICS", tab: "STYLE") { $0.skinMetrics = false }) }
+        if !fx.lut.isEmpty { e.append(ActiveFX(label: "LUT", tab: "STYLE") { $0.lut = "" }) }
         return e
     }
 }
@@ -505,10 +542,10 @@ struct StudioView: View {
         Binding(get: { sub[tab] ?? first }, set: { sub[tab] = $0 })
     }
 
-    // CAMERA: the camera itself. Source, capabilities, tests, device and driver details.
-    static let cameraSubs = ["SOURCE", "CAPABILITIES", "TEST", "COMPARE", "DEVICE"]
+    // CAMERA: the camera itself. One camera list (feed, controls, device info), capabilities, tests.
+    static let cameraSubs = ["CAMERAS", "CAPABILITIES", "TEST", "COMPARE"]
     @ViewBuilder var cameraTab: some View {
-        let s = subBinding("CAMERA", "SOURCE")
+        let s = subBinding("CAMERA", "CAMERAS")
         SubTabBar(items: Self.cameraSubs, selection: s)
         switch s.wrappedValue {
         case "CAPABILITIES":
@@ -533,7 +570,7 @@ struct StudioView: View {
                 }
                 let missing = m.caps.filter { !$0.present }.map(\.name)
                 if !missing.isEmpty {
-                    Text("Unavailable on this camera: " + missing.joined(separator: ", ") + ". The ring light uses its dial.")
+                    Text("Unavailable on this camera: " + missing.joined(separator: ", ") + ". Ring light: on/off in EFFECTS > FLASH, level on its dial.")
                         .font(.system(size: 10)).foregroundStyle(Theme.secondary)
                 }
                 if m.caps.isEmpty { Text("Plug in the camera to scan it.").font(.system(size: 10)).foregroundStyle(Theme.secondary) }
@@ -541,61 +578,7 @@ struct StudioView: View {
         }
         case "TEST": SourcePanel(m: m, section: "TEST")
         case "COMPARE": SourcePanel(m: m, section: "COMPARE")
-        case "DEVICE":
-            SectionHeader(title: m.hwCamera, trailing: "FW \(m.firmware)")
-            Card {
-                VStack(alignment: .leading, spacing: 6) {
-                    deviceRow("Model", m.hwCamera)
-                    deviceRow("Firmware", m.firmware)
-                    deviceRow("USB", m.usb.isEmpty ? "n/a" : m.usb)
-                    deviceRow("Driver", m.extStatus.replacingOccurrences(of: "Kiyo Pro camera: ", with: ""))
-                    Text("Firmware is read only here. It is never flashed from this app.")
-                        .font(.system(size: 9)).foregroundStyle(Theme.secondary)
-                }
-            }
-        SectionHeader(title: "Cameras", trailing: "\(m.cameras.count) found")
-        ForEach(m.cameras, id: \.index) { c in
-            let using = m.fx.source == c.id || (m.fx.source.isEmpty && c.supported)
-            Button { m.fx.source = c.supported ? "" : c.id } label: {
-                Card(active: using) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text(c.name).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.text)
-                            Spacer()
-                            Text(using ? "IN USE" : "USE THIS")
-                                .font(.system(size: 9, weight: .bold, design: .monospaced))
-                                .foregroundStyle(using ? Theme.neon : Theme.secondary)
-                        }
-                        HStack {
-                            Text(c.id).font(.system(size: 9, design: .monospaced)).foregroundStyle(Theme.secondary)
-                            Spacer()
-                            if c.supported {
-                                let drives = m.hwDevice == c.index || (m.hwDevice.isEmpty && c.index == m.cameras.first { $0.supported }?.index)
-                                Button(drives ? "CONTROLS: THIS ONE" : "CONTROL THIS ONE") { m.driveHardware(c.index) }
-                                    .buttonStyle(.plain)
-                                    .font(.system(size: 9, weight: .bold, design: .monospaced))
-                                    .foregroundStyle(drives ? Theme.neon : Theme.secondary)
-                                    .help("The CAMERA tab sliders, presets and re-apply drive this camera")
-                            }
-                        }
-                        Text(c.note).font(.system(size: 10)).foregroundStyle(c.supported ? Theme.neon : Theme.secondary)
-                    }
-                }.contentShape(Rectangle())
-            }.buttonStyle(.plain).help("Film with \(c.name) in the Kiyo Pro camera")
-        }
-        Card {
-            Text("Kiyo Pro is a virtual camera with the effects built in. Click a camera above to film with it. Pick “Kiyo Pro” in Zoom, Teams, FaceTime, OBS or a browser. The real cameras keep working for any app at the same time.")
-                .font(.system(size: 10)).foregroundStyle(Theme.secondary)
-        }
         default: SourcePanel(m: m, section: "SOURCE")
-        }
-    }
-
-    func deviceRow(_ k: String, _ v: String) -> some View {
-        HStack {
-            Text(k.uppercased()).font(.system(size: 9, weight: .bold)).tracking(1).foregroundStyle(Theme.secondary)
-            Spacer()
-            Text(v).font(.system(size: 10, design: .monospaced)).foregroundStyle(Theme.neon).lineLimit(1)
         }
     }
 
@@ -632,6 +615,19 @@ struct StudioView: View {
                 NeonSlider(title: "Tint", value: $m.fx.tint, range: -1...1, displayValue: String(format: "%+.2f", m.fx.tint))
                 NeonSlider(title: "Sharpen", value: $m.fx.sharpen, range: 0...2, displayValue: String(format: "%.2f", m.fx.sharpen))
                 ToggleRow(title: "Mirror", isOn: $m.fx.mirror)
+            }
+        }
+        SectionHeader(title: "Color LUT")
+        Card {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(m.fx.lut.isEmpty ? "Import a .cube 3D LUT (Resolve, Lightroom, film looks) to grade the whole picture." : "In use: \(m.fx.lut.split(separator: "?").first ?? "")")
+                    .font(.system(size: 11)).foregroundStyle(Theme.secondary)
+                HStack(spacing: 8) {
+                    Button("IMPORT .CUBE LUT…") { m.chooseLUT() }.buttonStyle(OutlineButtonStyle())
+                    if !m.fx.lut.isEmpty {
+                        Button("REMOVE") { m.clearLUT() }.buttonStyle(OutlineButtonStyle())
+                    }
+                }
             }
         }
         case "SCREEN":
@@ -694,10 +690,15 @@ struct StudioView: View {
             }
         }
         default:
-            SectionHeader(title: "Flash", trailing: "ring light")
+            SectionHeader(title: "Flash", trailing: m.flashOn ? "ON" : "OFF")
             Card {
-                Text("The ring light (flash) turns on, off and dims with the dial on the camera. USB cannot switch it, so there is no button for it here.")
-                    .font(.system(size: 10)).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 8) {
+                    ToggleRow(title: "Ring light", isOn: Binding(get: { m.flashOn }, set: { want in
+                        if want != m.flashOn { Controller.shared?.togglePrivacy(via: "flash") }
+                    }))
+                    Text("The ring lights whenever the Razer Kiyo films, and Kiyo Pro films with it while any app (this preview too) watches. OFF closes the Razer Kiyo: the ring goes dark and apps see Camera off. Turn the dial on the ring to set its level; the camera takes no level over USB.")
+                        .font(.system(size: 10)).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
+                }
             }
             SectionHeader(title: m.hwCamera, trailing: "FW \(m.firmware)")
         if m.hw.isEmpty {

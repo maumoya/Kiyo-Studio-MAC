@@ -91,6 +91,7 @@ final class FXEngine {
     private var sprites: [String: CIImage] = [:]
     private var scenes: [String: CIImage] = [:]
     private let media = MediaBackground()
+    private let lut = LUTBank()
     private let looks = Looks()
     private let t0 = Date()
     private var lastRender = Date()
@@ -575,6 +576,7 @@ final class FXEngine {
         if abs(s.warmth) > 0.01 || abs(s.tint) > 0.01 {
             o = gains(o, r: 1 + 0.12 * s.warmth, g: 1 - 0.08 * s.tint, b: 1 - 0.12 * s.warmth)
         }
+        if !s.lut.isEmpty, let graded = lut.apply(o, s.lut) { o = graded }
         return o
     }
 
@@ -1305,7 +1307,7 @@ extension FXEngine {
     }
 
     /// Cosmetic skin estimates, 0 to 100, from the camera picture: fine texture on the cheeks, lines on the
-    /// forehead and beside the eyes, red spots on the cheeks, and a rough "look age" from those. Light, focus and
+    /// forehead and beside the eyes, red spots on the cheeks, and a "look age" (AgeModel). Light, focus and
     /// make-up all change them. Never a diagnosis; the numbers stay in memory and go only to Kiyo Studio.
     fileprivate func measureSkin(_ img: CIImage, _ f: FaceInfo) {
         let ext = img.extent
@@ -1342,7 +1344,9 @@ extension FXEngine {
         func score(_ v: Double, _ lo: Double, _ hi: Double) -> Double { max(0, min(100, (v - lo) / (hi - lo) * 100)) }
         var next: [String: Double] = ["texture": score(fine, 0.006, 0.05), "wrinkles": score(coarse, 0.01, 0.07),
                                       "acne": score(spots, 0.004, 0.04)]
-        next["age"] = max(18, min(80, 20 + next["wrinkles"]! * 0.45 + next["texture"]! * 0.15))
+        // Look age: Vision feature print of a level face crop, read out with weights fitted on FairFace
+        // (AgeModel.swift). Held-out FairFace MAE: 13.7 years with the old wrinkle formula, 7.5 with this; see extras/age-bench.
+        next["age"] = AgeModel.estimate(img, eyeA: f.eyeA, eyeB: f.eyeB, faceWidth: f.box.width, ctx: measure)
         lock.lock()
         for (k, v) in next { skinScores[k] = ((skinScores[k].map { $0 * 0.8 + v * 0.2 } ?? v) * 10).rounded() / 10 }
         lock.unlock()

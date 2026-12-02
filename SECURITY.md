@@ -26,11 +26,15 @@ Only the latest version on `main` is supported.
 - The kill switch (`kiyoctl privacy`, the Studio menu item, the Control-Option-Command-K hotkey) is one
   custom property on the Kiyo Pro camera. The camera extension stays sandboxed with no network access; the
   hotkey is a Carbon hot key, so Kiyo Studio needs no Accessibility permission and sees no other keys.
-  It does not cover apps that open the real camera directly; `kiyoctl guard` warns when one does.
+  It does not cover apps that open the real camera directly; `kiyoctl guard` warns when one does. Like
+  the allow-list, any program running as you can switch it off (CoreMediaIO does not tell the camera who
+  set a property); `kiyoctl guard` logs every change as `kill-switch-changed`.
 - The allow-list is another custom property on the Kiyo Pro camera; the extension checks each app's
   code-signing ID (from macOS, not from the app) before it starts the stream, and keeps the list in its
   own sandboxed defaults. It is not a lock against your own account: any program running as you can change
-  it, and the guard logs every change. Per-app profiles run `kiyoctl load` on files in `~/.kiyoctl.d`,
+  it or wipe it, and the guard logs every change. A program that signs itself (ad hoc) can also claim a
+  listed app's ID, so the list keeps out apps that are not trying to get around it, not ones that are.
+  macOS Camera permission (System Settings > Privacy & Security > Camera) is the real gate. Per-app profiles run `kiyoctl load` on files in `~/.kiyoctl.d`,
   which only your account can write.
 - Signature self-check: Kiyo Studio and the camera extension validate their own code signature at run time
   (strict validation, `anchor apple generic`, same Team ID on both). The Team ID is never in the source;

@@ -1692,12 +1692,19 @@ static void bypass_soon(void) {
     dispatch_after_f(dispatch_time(DISPATCH_TIME_NOW, 1500 * NSEC_PER_MSEC), dispatch_get_main_queue(), NULL, bypass_check);
 }
 
-static char kdn_last[300];
+static char kdn_last[300], kpv_last[16];
 static OSStatus on_kiyo_prop(CMIOObjectID id, UInt32 na, const CMIOObjectPropertyAddress *addr, void *ctx) {
     (void)ctx;
     for (UInt32 k = 0; k < na; k++) {
         char v[4096], d[4200], msg[400];
-        if (addr[k].mSelector == KPV.mSelector) bypass_soon();
+        if (addr[k].mSelector == KPV.mSelector) {
+            bypass_soon();
+            if (stream_get(id, KPV, v, sizeof v) && v[0] && strcmp(v, kpv_last)) {
+                snprintf(kpv_last, sizeof kpv_last, "%s", v);
+                snprintf(d, sizeof d, "state=%s", v); /* logs every change, by kiyoctl or anything else */
+                guard_append("kill-switch-changed", d);
+            }
+        }
         if (addr[k].mSelector == KDN.mSelector && stream_get(id, KDN, v, sizeof v) && v[0] && strcmp(v, kdn_last)) {
             snprintf(kdn_last, sizeof kdn_last, "%s", v);
             const char *app = strchr(v, ' ') ? strchr(v, ' ') + 1 : v;
@@ -1726,6 +1733,7 @@ static void kiyo_listen(void) {
         if (CMIOObjectHasProperty(st, &a)) CMIOObjectAddPropertyListener(st, &a, on_kiyo_prop, NULL);
     }
     stream_get(st, KDN, kdn_last, sizeof kdn_last); /* an old refusal is not news */
+    stream_get(st, KPV, kpv_last, sizeof kpv_last); /* nor the switch as it stands now */
 }
 
 /* Settings: kiyoctl cannot tell who changed one, only that it changed. Values an auto mode drives are skipped. */

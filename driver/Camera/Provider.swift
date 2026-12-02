@@ -403,6 +403,8 @@ final class StreamSource: NSObject, CMIOExtensionStreamSource {
             if let id = Bundle.main.bundleIdentifier { UserDefaults.standard.removePersistentDomain(forName: id) }
             UserDefaults.standard.synchronize()
             klog.notice("wiped saved settings for uninstall")
+            // Announce the cleared allow-list, so `kiyoctl guard` logs a wipe like any other change.
+            stream.notifyPropertiesChanged([StreamSource.allowProp: state("", readOnly: false)])
             return
         }
         if let v = streamProperties.propertiesDictionary[StreamSource.privacyProp]?.value as? String {
