@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- LOOK AGE (STYLE skin metrics): new estimate from Apple Vision's image feature print of a level face crop plus a small linear read-out fitted on FairFace (CC BY 4.0). Held-out error: 13.7 → 7.5 years MAE (10,801 faces). OS frameworks only, no model file; frames stay in memory. Bench: `extras/age-bench`.
 - Kiyo Studio checks GitHub once a day for a newer release and shows a banner (GET IT / LATER). Off switch on the APP tab: "Check for updates daily".
 - `scripts/install.sh`: one-line install or update of kiyoctl. It checks the zip's SHA-256 against the release's signed SLSA provenance before it builds; `--check` only reports.
 - docs/PARITY-kiyo-control.md: option-by-option gap table against f0ns/kiyo-control.

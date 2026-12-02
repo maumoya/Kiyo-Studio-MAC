@@ -461,4 +461,6 @@ Say hi or follow my work on [LinkedIn](https://www.linkedin.com/in/mba-mmoyat/).
 ## License
 
 MIT. Copyright (c) 2026 Mauricio Alonso Moya Tapia. See [LICENSE](LICENSE).
+LOOK AGE uses weights fitted on FairFace (CC BY 4.0, Kärkkäinen and Joo, WACV 2021); see
+[extras/age-bench](extras/age-bench/README.md).
 "Razer" and "Kiyo" are trademarks of Razer Inc., used here only to say which camera this works with.
