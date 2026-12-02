@@ -17,6 +17,20 @@ private struct LayoutState: Codable {
     var tabOrder: [String] = LayoutModel.defaultTabs
     var tabNames: [String: String] = [:]
     var pins: [Pin] = []
+    var subOrder: [String: [String]] = [:]            // tab id → custom order of its area ids
+    var subNames: [String: [String: String]] = [:]    // tab id → (area id → custom name)
+
+    init() {}
+    // Decode each field with a fallback, so an older saved layout (no sub-tab fields) still loads
+    // its tabs and pins instead of being thrown away whole.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        tabOrder = (try? c.decodeIfPresent([String].self, forKey: .tabOrder)) ?? nil ?? LayoutModel.defaultTabs
+        tabNames = (try? c.decodeIfPresent([String: String].self, forKey: .tabNames)) ?? nil ?? [:]
+        pins = (try? c.decodeIfPresent([Pin].self, forKey: .pins)) ?? nil ?? []
+        subOrder = (try? c.decodeIfPresent([String: [String]].self, forKey: .subOrder)) ?? nil ?? [:]
+        subNames = (try? c.decodeIfPresent([String: [String: String]].self, forKey: .subNames)) ?? nil ?? [:]
+    }
 }
 
 final class LayoutModel: ObservableObject {
@@ -27,6 +41,8 @@ final class LayoutModel: ObservableObject {
     @Published var tabOrder: [String] = LayoutModel.defaultTabs
     @Published var tabNames: [String: String] = [:]
     @Published var pins: [Pin] = []
+    @Published var subOrder: [String: [String]] = [:]
+    @Published var subNames: [String: [String: String]] = [:]
     @Published var editing = false      // not persisted: the ARRANGE mode toggle
 
     init() {
@@ -39,11 +55,15 @@ final class LayoutModel: ObservableObject {
             tabOrder = order
             tabNames = s.tabNames.filter { Self.defaultTabs.contains($0.key) }
             pins = Array(s.pins.prefix(Self.pinCap))
+            subOrder = s.subOrder
+            subNames = s.subNames
         }
     }
 
     private func save() {
-        let s = LayoutState(tabOrder: tabOrder, tabNames: tabNames, pins: pins)
+        var s = LayoutState()
+        s.tabOrder = tabOrder; s.tabNames = tabNames; s.pins = pins
+        s.subOrder = subOrder; s.subNames = subNames
         if let data = try? JSONEncoder().encode(s) { UserDefaults.standard.set(data, forKey: Self.key) }
     }
 
@@ -71,6 +91,41 @@ final class LayoutModel: ObservableObject {
         save()
     }
 
+    // MARK: sub-tabs (areas inside a tab)
+
+    /// The area ids for a tab in the user's order, reconciled against this build's defaults
+    /// (unknown dropped, new appended), so renames/reorders survive and new areas still appear.
+    func orderedSubs(_ tab: String, defaults: [String]) -> [String] {
+        guard let saved = subOrder[tab] else { return defaults }
+        var order = saved.filter { defaults.contains($0) }
+        for s in defaults where !order.contains(s) { order.append(s) }
+        return order
+    }
+
+    func subDisplayName(_ tab: String, _ id: String) -> String {
+        let n = subNames[tab]?[id]?.trimmingCharacters(in: .whitespaces) ?? ""
+        return n.isEmpty ? id : n
+    }
+
+    func renameSub(_ tab: String, _ id: String, to name: String) {
+        let n = name.trimmingCharacters(in: .whitespaces)
+        var m = subNames[tab] ?? [:]
+        if n.isEmpty || n == id { m[id] = nil } else { m[id] = n }
+        subNames[tab] = m.isEmpty ? nil : m
+        save()
+        if let i = pins.firstIndex(where: { $0.id == "sub:\(tab):\(id)" }) { pins[i].label = subDisplayName(tab, id); save() }
+    }
+
+    func moveSub(_ tab: String, _ id: String, before target: String, defaults: [String]) {
+        guard id != target else { return }
+        var order = orderedSubs(tab, defaults: defaults)
+        guard let from = order.firstIndex(of: id), let _ = order.firstIndex(of: target) else { return }
+        order.remove(at: from)
+        if let to = order.firstIndex(of: target) { order.insert(id, at: to) } else { order.append(id) }
+        subOrder[tab] = order
+        save()
+    }
+
     // MARK: pins
 
     func isPinned(_ id: String) -> Bool { pins.contains { $0.id == id } }
@@ -94,6 +149,8 @@ final class LayoutModel: ObservableObject {
         tabOrder = Self.defaultTabs
         tabNames = [:]
         pins = []
+        subOrder = [:]
+        subNames = [:]
         save()
     }
 }
