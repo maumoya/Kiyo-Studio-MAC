@@ -19,6 +19,16 @@ enum CamList {
     static func sourceID(_ d: AVCaptureDevice) -> String { "uid:" + d.uniqueID }
     static func isKiyo(_ d: AVCaptureDevice) -> Bool { d.modelID.contains("VendorID_5426") }
 
+    /// USB "vid:pid" in hex ("1532:0e03"), the id kiyoctl lists, read from the AVFoundation model ID.
+    static func usbID(_ d: AVCaptureDevice) -> String? {
+        func num(_ key: String) -> Int? {
+            guard let r = d.modelID.range(of: key + "_") else { return nil }
+            return Int(d.modelID[r.upperBound...].prefix { $0.isNumber })
+        }
+        guard let v = num("VendorID"), let p = num("ProductID") else { return nil }
+        return String(format: "%04x:%04x", v, p)
+    }
+
     static func kind(_ d: AVCaptureDevice) -> String {
         switch d.deviceType {
         case .continuityCamera: return "Continuity Camera"
@@ -368,36 +378,67 @@ struct SourcePanel: View {
     private func refresh() { cams = CamList.physical() }
     private func shows(_ s: String) -> Bool { section == "ALL" || section == s }
 
+    private func infoRow(_ k: String, _ v: String) -> some View {
+        HStack {
+            Text(k.uppercased()).font(.system(size: 9, weight: .bold)).tracking(1).foregroundStyle(Theme.secondary)
+            Spacer()
+            Text(v).font(.system(size: 10, design: .monospaced)).foregroundStyle(Theme.neon).lineLimit(1)
+        }
+    }
+
     var body: some View {
         let pick = CamList.resolve(m.fx.source, in: cams)
         Group {
         if shows("SOURCE") {
-        SectionHeader(title: "Source", trailing: "\(cams.count) camera\(cams.count == 1 ? "" : "s")")
-        Card {
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(cams, id: \.uniqueID) { d in
-                    let on = pick.device?.uniqueID == d.uniqueID
-                    Button { m.pickSource(CamList.sourceID(d)) } label: {
+        SectionHeader(title: "Cameras", trailing: "\(cams.count) found")
+        ForEach(cams, id: \.uniqueID) { d in
+            let on = pick.device?.uniqueID == d.uniqueID
+            let usb = CamList.usbID(d)
+            let ctl = m.cameras.first { $0.id == usb }
+            let drives = ctl.map { c in c.supported && (m.hwDevice == c.index || (m.hwDevice.isEmpty && c.index == m.cameras.first { $0.supported }?.index)) } ?? false
+            Button { m.pickSource(CamList.sourceID(d)) } label: {
+                Card(active: on) {
+                    VStack(alignment: .leading, spacing: 5) {
                         HStack {
-                            Image(systemName: on ? "largecircle.fill.circle" : "circle")
-                                .foregroundStyle(on ? Theme.neon : Theme.secondary)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(d.localizedName).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.text)
-                                Text(CamList.kind(d)).font(.system(size: 9, design: .monospaced)).foregroundStyle(Theme.secondary)
-                            }
+                            Text(d.localizedName).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.text)
                             Spacer()
-                            Text(on ? "FEEDS KIYO PRO" : "USE")
+                            Text(on ? "FEEDS KIYO PRO" : "USE FOR KIYO PRO")
                                 .font(.system(size: 9, weight: .bold, design: .monospaced))
                                 .foregroundStyle(on ? Theme.neon : Theme.secondary)
-                        }.contentShape(Rectangle())
-                    }.buttonStyle(.plain).help("Film with \(d.localizedName) in Kiyo Pro, with all its effects")
-                }
+                        }
+                        HStack {
+                            Text(CamList.kind(d) + (usb.map { " · " + $0 } ?? ""))
+                                .font(.system(size: 9, design: .monospaced)).foregroundStyle(Theme.secondary)
+                            Spacer()
+                            if let c = ctl, c.supported {
+                                Button(drives ? "CONTROLS: THIS ONE" : "CONTROL THIS ONE") { m.driveHardware(c.index) }
+                                    .buttonStyle(.plain)
+                                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(drives ? Theme.neon : Theme.secondary)
+                                    .help("The CAMERA and EFFECTS sliders, presets and re-apply drive this camera")
+                            }
+                        }
+                        if drives {
+                            infoRow("Model", m.hwCamera)
+                            infoRow("Firmware", m.firmware)
+                            infoRow("USB", m.usb.isEmpty ? "n/a" : m.usb)
+                            infoRow("Driver", m.extStatus.replacingOccurrences(of: "Kiyo Pro camera: ", with: ""))
+                        }
+                        Text(ctl?.note ?? "Feed only: Kiyo Pro films with it and adds its effects.")
+                            .font(.system(size: 10)).foregroundStyle(ctl?.supported == true ? Theme.neon : Theme.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain).help("Film with \(d.localizedName) in Kiyo Pro, with all its effects")
+        }
+        Card {
+            VStack(alignment: .leading, spacing: 6) {
                 if cams.isEmpty { Text("No camera found. Plug one in.").font(.system(size: 10)).foregroundStyle(Theme.secondary) }
                 if pick.fellBack && !m.fx.source.isEmpty {
                     Text("The picked camera is unplugged. Kiyo Pro films with \(pick.device?.localizedName ?? "the Razer Kiyo") until it is back.")
                         .font(.system(size: 10)).foregroundStyle(.yellow).fixedSize(horizontal: false, vertical: true)
                 }
-                Text("Kiyo Pro itself is never listed, so it cannot film itself. Your pick is saved in the profile.")
+                Text("Kiyo Pro is a virtual camera with the effects built in: pick it in Zoom, Teams, FaceTime, OBS or a browser. Kiyo Pro itself is never listed, so it cannot film itself. Your pick is saved in the profile. Firmware is read only here; it is never flashed from this app.")
                     .font(.system(size: 9)).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }

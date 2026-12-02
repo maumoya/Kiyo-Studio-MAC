@@ -505,10 +505,10 @@ struct StudioView: View {
         Binding(get: { sub[tab] ?? first }, set: { sub[tab] = $0 })
     }
 
-    // CAMERA: the camera itself. Source, capabilities, tests, device and driver details.
-    static let cameraSubs = ["SOURCE", "CAPABILITIES", "TEST", "COMPARE", "DEVICE"]
+    // CAMERA: the camera itself. One camera list (feed, controls, device info), capabilities, tests.
+    static let cameraSubs = ["CAMERAS", "CAPABILITIES", "TEST", "COMPARE"]
     @ViewBuilder var cameraTab: some View {
-        let s = subBinding("CAMERA", "SOURCE")
+        let s = subBinding("CAMERA", "CAMERAS")
         SubTabBar(items: Self.cameraSubs, selection: s)
         switch s.wrappedValue {
         case "CAPABILITIES":
@@ -541,61 +541,7 @@ struct StudioView: View {
         }
         case "TEST": SourcePanel(m: m, section: "TEST")
         case "COMPARE": SourcePanel(m: m, section: "COMPARE")
-        case "DEVICE":
-            SectionHeader(title: m.hwCamera, trailing: "FW \(m.firmware)")
-            Card {
-                VStack(alignment: .leading, spacing: 6) {
-                    deviceRow("Model", m.hwCamera)
-                    deviceRow("Firmware", m.firmware)
-                    deviceRow("USB", m.usb.isEmpty ? "n/a" : m.usb)
-                    deviceRow("Driver", m.extStatus.replacingOccurrences(of: "Kiyo Pro camera: ", with: ""))
-                    Text("Firmware is read only here. It is never flashed from this app.")
-                        .font(.system(size: 9)).foregroundStyle(Theme.secondary)
-                }
-            }
-        SectionHeader(title: "Cameras", trailing: "\(m.cameras.count) found")
-        ForEach(m.cameras, id: \.index) { c in
-            let using = m.fx.source == c.id || (m.fx.source.isEmpty && c.supported)
-            Button { m.fx.source = c.supported ? "" : c.id } label: {
-                Card(active: using) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text(c.name).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.text)
-                            Spacer()
-                            Text(using ? "IN USE" : "USE THIS")
-                                .font(.system(size: 9, weight: .bold, design: .monospaced))
-                                .foregroundStyle(using ? Theme.neon : Theme.secondary)
-                        }
-                        HStack {
-                            Text(c.id).font(.system(size: 9, design: .monospaced)).foregroundStyle(Theme.secondary)
-                            Spacer()
-                            if c.supported {
-                                let drives = m.hwDevice == c.index || (m.hwDevice.isEmpty && c.index == m.cameras.first { $0.supported }?.index)
-                                Button(drives ? "CONTROLS: THIS ONE" : "CONTROL THIS ONE") { m.driveHardware(c.index) }
-                                    .buttonStyle(.plain)
-                                    .font(.system(size: 9, weight: .bold, design: .monospaced))
-                                    .foregroundStyle(drives ? Theme.neon : Theme.secondary)
-                                    .help("The CAMERA tab sliders, presets and re-apply drive this camera")
-                            }
-                        }
-                        Text(c.note).font(.system(size: 10)).foregroundStyle(c.supported ? Theme.neon : Theme.secondary)
-                    }
-                }.contentShape(Rectangle())
-            }.buttonStyle(.plain).help("Film with \(c.name) in the Kiyo Pro camera")
-        }
-        Card {
-            Text("Kiyo Pro is a virtual camera with the effects built in. Click a camera above to film with it. Pick “Kiyo Pro” in Zoom, Teams, FaceTime, OBS or a browser. The real cameras keep working for any app at the same time.")
-                .font(.system(size: 10)).foregroundStyle(Theme.secondary)
-        }
         default: SourcePanel(m: m, section: "SOURCE")
-        }
-    }
-
-    func deviceRow(_ k: String, _ v: String) -> some View {
-        HStack {
-            Text(k.uppercased()).font(.system(size: 9, weight: .bold)).tracking(1).foregroundStyle(Theme.secondary)
-            Spacer()
-            Text(v).font(.system(size: 10, design: .monospaced)).foregroundStyle(Theme.neon).lineLimit(1)
         }
     }
 
