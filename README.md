@@ -242,14 +242,15 @@ remove the check, so it is not copy protection.
 
 ### Check an official build
 
-Official Kiyo Studio releases come with `SHA256SUMS` (the hash of the zip and of every file in the app),
+No notarized app release exists yet: today's releases ship the `kiyoctl` CLI only, and you build the app
+yourself in Xcode. Once app releases start, they will come with `SHA256SUMS` (the hash of the zip and of every file in the app),
 signed by this repo's release workflow with SLSA provenance (Sigstore). After installing, run:
 
     kiyoctl verify SHA256SUMS            # checks /Applications/KiyoDriver.app
     kiyoctl verify SHA256SUMS path/to/KiyoDriver.app
 
-It prints `CHANGED` or `MISSING` for each file that differs and logs the result in the guard log. Release
-builds are signed with a Developer ID, notarized by Apple, stripped of debug symbols and built with the
+It prints `CHANGED` or `MISSING` for each file that differs and logs the result in the guard log. Those release
+builds will be signed with a Developer ID, notarized by Apple, stripped of debug symbols and built with the
 hardened runtime, so macOS itself refuses a modified copy. Release builds also turn away a debugger that
 tries to attach (a speed bump, not a lock).
 

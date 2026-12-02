@@ -13,7 +13,8 @@ enum CamList {
     static func physical() -> [AVCaptureDevice] {
         AVCaptureDevice.DiscoverySession(deviceTypes: [.external, .builtInWideAngleCamera, .continuityCamera],
                                          mediaType: .video, position: .unspecified).devices
-            .filter { $0.uniqueID != kiyoDeviceUID && $0.modelID != "Kiyo Pro" && !$0.localizedName.contains("Kiyo Pro") }
+            // By our device ID, not by name: a real "Razer Kiyo Pro" must stay pickable as a Source.
+            .filter { $0.uniqueID != kiyoDeviceUID && $0.modelID != "Kiyo Pro" }
     }
 
     static func sourceID(_ d: AVCaptureDevice) -> String { "uid:" + d.uniqueID }
