@@ -3,6 +3,7 @@
 import SwiftUI
 import AppKit
 import ServiceManagement
+import UniformTypeIdentifiers
 
 /// Hardware controls shown in the CAMERA tab, in this order.
 let hwControls: [(key: String, label: String)] = [
@@ -247,6 +248,40 @@ final class StudioModel: ObservableObject {
         if p.runModal() == .OK, let u = p.url { useMedia(u) }
     }
 
+    /// Imports a .cube 3D colour LUT: validates it, copies it into the shared folder, and turns it on.
+    func useLUT(_ src: URL) {
+        guard let dir = SharedMedia.folder else { message = "The shared folder is missing. Reinstall Kiyo Studio."; return }
+        let fm = FileManager.default
+        do {
+            guard src.pathExtension.lowercased() == "cube" else { message = "Pick a .cube LUT file."; return }
+            guard let text = try? String(contentsOf: src, encoding: .utf8), CubeLUT.parse(text) != nil else {
+                message = "That .cube file is not a usable 3D LUT (needs LUT_3D_SIZE 2–64 and matching RGB rows)."; return
+            }
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o755])
+            try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path)
+            let stamp = String(Int(Date().timeIntervalSince1970))
+            let name = "lut-\(stamp).cube"
+            for old in (try? fm.contentsOfDirectory(atPath: dir.path)) ?? [] where old.hasPrefix("lut-") {
+                try? fm.removeItem(at: dir.appendingPathComponent(old))
+            }
+            let dst = dir.appendingPathComponent(name)
+            try fm.copyItem(at: src, to: dst)
+            try fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: dst.path)
+            fx.lut = "\(name)?\(stamp)"
+            message = "LUT set: \(src.lastPathComponent)"
+        } catch { message = "Could not use that LUT: \(error.localizedDescription)" }
+    }
+
+    func chooseLUT() {
+        let p = NSOpenPanel()
+        p.allowedContentTypes = [UTType(filenameExtension: "cube") ?? .data]
+        p.allowsMultipleSelection = false
+        if p.runModal() == .OK, let u = p.url { useLUT(u) }
+    }
+
+    /// Turns the imported LUT off (keeps the file so it can be re-enabled is not needed — clears the setting).
+    func clearLUT() { fx.lut = "" }
+
     /// Downloads a picture or video from a link you paste (for example from the Zoom or Microsoft gallery).
     func downloadMedia() {
         guard let url = URL(string: mediaLink.trimmingCharacters(in: .whitespaces)), url.scheme == "https" else {
@@ -358,6 +393,7 @@ final class StudioModel: ObservableObject {
         if fx.skinView != "off" { e.append(ActiveFX(label: "SKIN VIEW", tab: "STYLE") { $0.skinView = "off" }) }
         if fx.overlay != "none" { e.append(ActiveFX(label: "\(fx.overlay.uppercased()) FRAME", tab: "STYLE") { $0.overlay = "none" }) }
         if fx.skinMetrics { e.append(ActiveFX(label: "SKIN METRICS", tab: "STYLE") { $0.skinMetrics = false }) }
+        if !fx.lut.isEmpty { e.append(ActiveFX(label: "LUT", tab: "STYLE") { $0.lut = "" }) }
         return e
     }
 }
@@ -579,6 +615,19 @@ struct StudioView: View {
                 NeonSlider(title: "Tint", value: $m.fx.tint, range: -1...1, displayValue: String(format: "%+.2f", m.fx.tint))
                 NeonSlider(title: "Sharpen", value: $m.fx.sharpen, range: 0...2, displayValue: String(format: "%.2f", m.fx.sharpen))
                 ToggleRow(title: "Mirror", isOn: $m.fx.mirror)
+            }
+        }
+        SectionHeader(title: "Color LUT")
+        Card {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(m.fx.lut.isEmpty ? "Import a .cube 3D LUT (Resolve, Lightroom, film looks) to grade the whole picture." : "In use: \(m.fx.lut.split(separator: "?").first ?? "")")
+                    .font(.system(size: 11)).foregroundStyle(Theme.secondary)
+                HStack(spacing: 8) {
+                    Button("IMPORT .CUBE LUT…") { m.chooseLUT() }.buttonStyle(OutlineButtonStyle())
+                    if !m.fx.lut.isEmpty {
+                        Button("REMOVE") { m.clearLUT() }.buttonStyle(OutlineButtonStyle())
+                    }
+                }
             }
         }
         case "SCREEN":
