@@ -151,6 +151,9 @@ kiyoctl fov wide                   # wide, medium or narrow field of view (clamp
 kiyoctl pantilt center             # or: kiyoctl pantilt <pan> <tilt>
 kiyoctl zoom-preset 2 save         # store the current zoom and pan/tilt as preset 2; recall with: zoom-preset 2
 kiyoctl razer mirror on            # Kiyo Pro Ultra settings; refuses on other models, never touches firmware
+kiyoctl razer fov narrow           # Kiyo Pro lens: fov wide|medium|narrow (103/90/80 degrees), hdr on|off,
+kiyoctl razer hdr on               #   hdr-mode dark|bright, af responsive|passive (unmeasured, see below)
+kiyoctl razer save-to-camera --yes # keep them across a replug (camera settings memory, not firmware)
 kiyoctl -d 046d:085c show          # pick another camera by vendor:product
 ```
 
@@ -419,6 +422,29 @@ A USB webcam follows the USB Video Class (UVC) standard: the camera's "video con
 small get/set requests for each control. `kiyoctl` finds that interface with IOKit and sends the requests
 directly. It does not open or claim the camera, which is why it works beside any video app. It asks the
 camera which controls it has and what their ranges are, so nothing is hard-coded per model.
+
+### Razer extension unit (Kiyo Pro and Kiyo Pro Ultra)
+
+Field of view, HDR and autofocus mode on the Kiyo Pro (`1532:0e05`), and the Kiyo Pro Ultra's picture
+settings, are not standard UVC controls. They sit in a Razer extension unit (GUID
+`23e49ed0-1178-4f31-ae52-d2fb8a8d3b48`): `kiyoctl` finds its unit id in the USB descriptor and writes an
+8-byte command to selector 1, the same way as every other control, so it works while Zoom or OBS hold the
+camera. `kiyoctl razer --bytes [--pro] <setting> <value>` prints the exact bytes and sends nothing.
+
+The byte values follow the protocol documented by
+[soyersoyer/cameractrls](https://github.com/soyersoyer/cameractrls) (Linux, LGPL-3.0) and
+[CremboC/kiyoctl](https://github.com/CremboC/kiyoctl) (macOS, MIT), both from USB captures of Razer Synapse 3.
+`kiyoctl`'s code is its own (C, IOKit); no code was copied from either project.
+
+| Kiyo Pro setting | Command | Status |
+|---|---|---|
+| Field of view 103 / 90 / 80 degrees | `kiyoctl razer fov wide\|medium\|narrow` (also `kiyoctl fov ...`) | **unmeasured**: bytes checked in CI, not yet run on a Kiyo Pro |
+| HDR on / off, HDR mode dark / bright | `kiyoctl razer hdr on\|off`, `hdr-mode dark\|bright` | **unmeasured** |
+| Autofocus mode responsive / passive | `kiyoctl razer af responsive\|passive` | **unmeasured** |
+| Save to camera memory | `kiyoctl razer save-to-camera --yes` | **unmeasured** |
+
+The camera cannot report these values back, so `kiyoctl` shows what it sent, not a reading. A Kiyo Pro
+owner's `kiyoctl razer fov narrow` result is welcome in an issue.
 
 ### Tested
 
