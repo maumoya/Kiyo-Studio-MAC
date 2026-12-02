@@ -154,6 +154,27 @@ final class StudioModel: ObservableObject {
 
     func hwAuto(_ key: String) -> Bool { (hw[key]?.value ?? 0) != 0 }
 
+    /// One-shot lock: the camera meters exposure (or white balance) once, then holds it. Uses `kiyoctl autoexpose` /
+    /// `autowb`; an older kiyoctl without them gets the same steps through get/set.
+    func lockAuto(wb: Bool) {
+        let mode = wb ? "auto-white-balance-temp" : "auto-exposure-mode", val = wb ? "white-balance-temp" : "exposure-time-abs"
+        let t0 = Date()
+        work.async {
+            var r = Kiyoctl.run([wb ? "autowb" : "autoexpose"])
+            if r.code == 2 {   // kiyoctl before 0.5: no such command
+                Kiyoctl.run(["set", mode, wb ? "1" : "8"]); Thread.sleep(forTimeInterval: 1.5)
+                let v = Kiyoctl.run(["get", val]).out.trimmingCharacters(in: .whitespacesAndNewlines)
+                Kiyoctl.run(["set", mode, wb ? "0" : "1"]); r = Kiyoctl.run(["set", val, v])
+                r.out = r.code == 0 ? "\(wb ? "white balance" : "exposure") locked at \(v)" : r.out
+            }
+            let secs = Date().timeIntervalSince(t0)
+            DispatchQueue.main.async {
+                self.message = (r.out.split(separator: "\n").first.map(String.init) ?? "") + String(format: " (%.1f s)", secs)
+                self.refreshHardware()
+            }
+        }
+    }
+
     // MARK: profiles
 
     func save() {
@@ -667,6 +688,13 @@ struct StudioView: View {
                                                                     set: { m.setHW("auto-exposure-mode", $0 ? 8 : 1) }))
                     ToggleRow(title: "Backlight compensation", isOn: Binding(get: { m.hwAuto("backlight-compensation") },
                                                                              set: { m.setHW("backlight-compensation", $0 ? 1 : 0) }))
+                    HStack(spacing: 8) {
+                        Button("LOCK EXPOSURE") { m.lockAuto(wb: false) }.buttonStyle(OutlineButtonStyle())
+                            .help("Meter once, then hold: stops the picture pumping (kiyoctl autoexpose)")
+                        Button("LOCK WHITE BALANCE") { m.lockAuto(wb: true) }.buttonStyle(OutlineButtonStyle())
+                            .help("Meter the colour once, then hold it (kiyoctl autowb)")
+                        Spacer()
+                    }
                 }
             }
             Card {
