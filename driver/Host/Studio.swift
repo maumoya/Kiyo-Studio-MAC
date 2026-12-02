@@ -506,8 +506,8 @@ struct StudioView: View {
         Binding(get: { sub[tab] ?? first }, set: { sub[tab] = $0 })
     }
 
-    // CAMERA: the camera itself. One camera list (feed, controls, device info), capabilities, tests.
-    static let cameraSubs = ["CAMERAS", "CAPABILITIES", "TEST", "COMPARE"]
+    // CAMERA: the camera itself. One screen: camera list (feed, controls, device info) with TEST and COMPARE under it; capabilities.
+    static let cameraSubs = ["CAMERAS", "CAPABILITIES"]
     @ViewBuilder var cameraTab: some View {
         let s = subBinding("CAMERA", "CAMERAS")
         SubTabBar(items: Self.cameraSubs, selection: s)
@@ -540,9 +540,7 @@ struct StudioView: View {
                 if m.caps.isEmpty { Text("Plug in the camera to scan it.").font(.system(size: 10)).foregroundStyle(Theme.secondary) }
             }
         }
-        case "TEST": SourcePanel(m: m, section: "TEST")
-        case "COMPARE": SourcePanel(m: m, section: "COMPARE")
-        default: SourcePanel(m: m, section: "SOURCE")
+        default: SourcePanel(m: m, section: "ALL")  // camera list, TEST and COMPARE on one screen
         }
     }
 
