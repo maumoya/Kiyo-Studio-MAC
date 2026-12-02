@@ -367,6 +367,7 @@ final class StudioModel: ObservableObject {
 struct StudioView: View {
     @ObservedObject var m: StudioModel
     @ObservedObject var preview: CamPreview
+    @StateObject private var layout = LayoutModel()
     @State private var sub: [String: String] = [:]
     @State private var allBackups = false
 
@@ -397,6 +398,14 @@ struct StudioView: View {
             if m.needsRestart {
                 Text("RESTART TO FINISH THE UPDATE").font(.system(size: 10, weight: .black)).foregroundStyle(.yellow)
                 Button("RESTART MAC…") { m.askRestart() }.buttonStyle(OutlineButtonStyle(color: .yellow))
+            }
+            if layout.editing {
+                Button("RESET") { layout.resetLayout() }.buttonStyle(OutlineButtonStyle(color: Theme.secondary))
+                    .help("Put the tabs, names and pins back to how the app shipped")
+                Button("DONE") { layout.editing = false }.buttonStyle(OutlineButtonStyle())
+            } else {
+                Button("ARRANGE") { layout.editing = true }.buttonStyle(OutlineButtonStyle(color: Theme.secondary))
+                    .help("Drag tabs to reorder, rename them, and right-click any tab or switch to pin it")
             }
             Button("INSTALL") { m.onInstall() }.buttonStyle(OutlineButtonStyle())
             Button("REMOVE") { m.onRemove() }.buttonStyle(OutlineButtonStyle(color: Theme.danger))
@@ -436,6 +445,7 @@ struct StudioView: View {
                     if (m.live["crying"] as? Bool) == true { effectChip("POUT 😢") }
                 }
                 quickSwitches
+                PinStrip(layout: layout, isOn: pinOn, activate: pinActivate)
                 Spacer()
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
@@ -464,8 +474,35 @@ struct StudioView: View {
         }
     }
 
+    // MARK: pinned features (right-click "Pin to screen" → quick-access strip)
+
+    /// Is this pinned feature currently on / selected?
+    func pinOn(_ pin: Pin) -> Bool {
+        if pin.id.hasPrefix("tab:") { return m.tab == String(pin.id.dropFirst(4)) }
+        switch pin.id {
+        case "sw:MIRROR": return m.fx.mirror
+        case "sw:EYE CONTACT": return m.fx.eyes
+        case "sw:FOLLOW ME": return m.fx.frame
+        case "sw:SCREEN COACH": return m.coach.on
+        default: return false
+        }
+    }
+
+    /// Run a pinned feature: jump to its tab, or flip its switch.
+    func pinActivate(_ pin: Pin) {
+        if pin.id.hasPrefix("tab:") { m.tab = String(pin.id.dropFirst(4)); return }
+        switch pin.id {
+        case "sw:MIRROR": m.fx.mirror.toggle()
+        case "sw:EYE CONTACT": m.fx.eyes.toggle()
+        case "sw:FOLLOW ME": m.fx.frame.toggle()
+        case "sw:SCREEN COACH": m.coach.on ? m.stopCoach() : m.startCoach(); m.tab = "COACH"
+        default: break
+        }
+    }
+
     func quick(_ title: String, _ icon: String, _ on: Bool, _ act: @escaping () -> Void) -> some View {
-        Button(action: act) {
+        let pid = "sw:\(title)"
+        return Button(action: act) {
             HStack(spacing: 5) {
                 Image(systemName: icon).font(.system(size: 11, weight: .bold))
                 Text("\(title) \(on ? "ON" : "OFF")").font(.system(size: 10, weight: .black)).tracking(0.8)
@@ -476,13 +513,18 @@ struct StudioView: View {
             .clipShape(RoundedRectangle(cornerRadius: 5))
             .overlay(RoundedRectangle(cornerRadius: 5).stroke(on ? Theme.neon : Theme.border))
         }
+        .contextMenu {
+            Button(layout.isPinned(pid) ? "Unpin from screen" : "Pin to screen") {
+                if !layout.togglePin(Pin(id: pid, label: title, icon: icon)) { NSSound.beep() }
+            }
+        }
         .buttonStyle(.plain)
         .help("Turn \(title.lowercased()) \(on ? "off" : "on")")
     }
 
     var sidebar: some View {
         VStack(spacing: 0) {
-            TabBar(items: ["CAMERA", "EFFECTS", "STYLE", "COACH", "CHECK", "APP"], selection: $m.tab)
+            ArrangeableTabBar(layout: layout, selection: $m.tab)
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     switch m.tab {

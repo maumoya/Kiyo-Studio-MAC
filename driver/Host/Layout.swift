@@ -1,0 +1,226 @@
+// Layout: let the user ARRANGE the app — drag to reorder tabs, rename them, and pin up to 10
+// most-used features onto the screen for one-click reach. Stable ids keep the main-tab switch
+// working after a rename; display names and order live here and persist in UserDefaults.
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// A feature pinned to the screen. `id` carries its kind as a prefix: "tab:<TABID>" or "sw:<switch>".
+struct Pin: Codable, Identifiable, Equatable {
+    var id: String
+    var label: String
+    var icon: String
+}
+
+/// What the layout editor can change. Backward-compatible: unknown keys are ignored and missing
+/// tabs are reconciled against the canonical list, so old installs open fine.
+private struct LayoutState: Codable {
+    var tabOrder: [String] = LayoutModel.defaultTabs
+    var tabNames: [String: String] = [:]
+    var pins: [Pin] = []
+}
+
+final class LayoutModel: ObservableObject {
+    static let defaultTabs = ["CAMERA", "EFFECTS", "STYLE", "COACH", "CHECK", "APP"]
+    static let pinCap = 10
+    private static let key = "kiyo.layout.v1"
+
+    @Published var tabOrder: [String] = LayoutModel.defaultTabs
+    @Published var tabNames: [String: String] = [:]
+    @Published var pins: [Pin] = []
+    @Published var editing = false      // not persisted: the ARRANGE mode toggle
+
+    init() {
+        if let data = UserDefaults.standard.data(forKey: Self.key),
+           let s = try? JSONDecoder().decode(LayoutState.self, from: data) {
+            // Reconcile order against the canonical list: keep known tabs in the saved order,
+            // then append any tabs this build added that the saved layout never saw.
+            var order = s.tabOrder.filter { Self.defaultTabs.contains($0) }
+            for t in Self.defaultTabs where !order.contains(t) { order.append(t) }
+            tabOrder = order
+            tabNames = s.tabNames.filter { Self.defaultTabs.contains($0.key) }
+            pins = Array(s.pins.prefix(Self.pinCap))
+        }
+    }
+
+    private func save() {
+        let s = LayoutState(tabOrder: tabOrder, tabNames: tabNames, pins: pins)
+        if let data = try? JSONEncoder().encode(s) { UserDefaults.standard.set(data, forKey: Self.key) }
+    }
+
+    // MARK: tabs
+
+    /// The custom name if set and non-empty, otherwise the default (the stable id).
+    func displayName(_ id: String) -> String {
+        let n = tabNames[id]?.trimmingCharacters(in: .whitespaces) ?? ""
+        return n.isEmpty ? id : n
+    }
+
+    func rename(_ id: String, to name: String) {
+        let n = name.trimmingCharacters(in: .whitespaces)
+        if n.isEmpty || n == id { tabNames[id] = nil } else { tabNames[id] = n }
+        save()
+        // A pinned tab shows its name, so keep the pin label in step.
+        if let i = pins.firstIndex(where: { $0.id == "tab:\(id)" }) { pins[i].label = displayName(id); save() }
+    }
+
+    func moveTab(_ id: String, before target: String) {
+        guard id != target, let from = tabOrder.firstIndex(of: id) else { return }
+        tabOrder.remove(at: from)
+        guard let to = tabOrder.firstIndex(of: target) else { tabOrder.append(id); save(); return }
+        tabOrder.insert(id, at: to)
+        save()
+    }
+
+    // MARK: pins
+
+    func isPinned(_ id: String) -> Bool { pins.contains { $0.id == id } }
+
+    /// Toggle a pin. Returns false (and does nothing) when adding would pass the cap of 10.
+    @discardableResult
+    func togglePin(_ pin: Pin) -> Bool {
+        if let i = pins.firstIndex(where: { $0.id == pin.id }) { pins.remove(at: i); save(); return true }
+        guard pins.count < Self.pinCap else { return false }
+        pins.append(pin); save(); return true
+    }
+
+    func unpin(_ id: String) {
+        pins.removeAll { $0.id == id }
+        save()
+    }
+
+    // MARK: reset
+
+    func resetLayout() {
+        tabOrder = Self.defaultTabs
+        tabNames = [:]
+        pins = []
+        save()
+    }
+}
+
+// MARK: - Arrangeable tab bar
+
+/// Replaces the plain TabBar: same look when idle, drag-to-reorder + inline rename while ARRANGE is on,
+/// and a right-click "Pin to screen" on every tab.
+struct ArrangeableTabBar: View {
+    @ObservedObject var layout: LayoutModel
+    @Binding var selection: String
+    @State private var dragging: String?
+
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(layout.tabOrder, id: \.self) { id in
+                tab(id)
+                    .onDrag(if: layout.editing) { dragging = id; return NSItemProvider(object: id as NSString) }
+                    .onDrop(of: [.text], delegate: TabDrop(target: id, dragging: $dragging, layout: layout, enabled: layout.editing))
+            }
+        }
+        .background(Theme.surface)
+        .overlay(Rectangle().fill(Theme.border).frame(height: 1), alignment: .bottom)
+    }
+
+    @ViewBuilder private func tab(_ id: String) -> some View {
+        let on = selection == id
+        Button { if !layout.editing { selection = id } } label: {
+            VStack(spacing: 6) {
+                if layout.editing {
+                    Image(systemName: "line.3.horizontal").font(.system(size: 8)).foregroundStyle(Theme.secondary)
+                    TextField("", text: nameBinding(id))
+                        .textFieldStyle(.plain).multilineTextAlignment(.center)
+                        .font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.text)
+                        .padding(.vertical, 2).padding(.horizontal, 3)
+                        .background(RoundedRectangle(cornerRadius: 3).fill(Theme.canvas))
+                        .overlay(RoundedRectangle(cornerRadius: 3).stroke(Theme.neon.opacity(0.4)))
+                } else {
+                    Text(layout.displayName(id)).font(.system(size: 11, weight: .bold)).tracking(1.3)
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                }
+                Rectangle().fill(on && !layout.editing ? Theme.neon : .clear).frame(height: 2)
+                    .shadow(color: Theme.neon, radius: on && !layout.editing ? 5 : 0)
+            }
+            .foregroundStyle(on ? Theme.text : Theme.secondary)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 9)
+            .background((on && !layout.editing ? Theme.neon.opacity(0.06) : .clear))
+            .overlay(layout.editing ? RoundedRectangle(cornerRadius: 3).stroke(Theme.border).padding(2) : nil)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .opacity(dragging == id ? 0.4 : 1)
+        .contextMenu {
+            let pid = "tab:\(id)"
+            Button(layout.isPinned(pid) ? "Unpin from screen" : "Pin to screen") {
+                if !layout.togglePin(Pin(id: pid, label: layout.displayName(id), icon: "square.grid.2x2")) {
+                    NSSound.beep()
+                }
+            }
+        }
+    }
+
+    private func nameBinding(_ id: String) -> Binding<String> {
+        Binding(get: { layout.displayName(id) }, set: { layout.rename(id, to: $0) })
+    }
+}
+
+/// Live reorder while dragging a tab over another.
+private struct TabDrop: DropDelegate {
+    let target: String
+    @Binding var dragging: String?
+    let layout: LayoutModel
+    let enabled: Bool
+
+    func dropEntered(info: DropInfo) {
+        guard enabled, let d = dragging, d != target else { return }
+        withAnimation(.easeInOut(duration: 0.15)) { layout.moveTab(d, before: target) }
+    }
+    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
+    func performDrop(info: DropInfo) -> Bool { dragging = nil; return true }
+}
+
+// MARK: - Pinned strip on the screen
+
+/// The quick-access strip of pinned features, shown over the preview. Click to reach a feature;
+/// the tiny X unpins it.
+struct PinStrip: View {
+    @ObservedObject var layout: LayoutModel
+    let isOn: (Pin) -> Bool
+    let activate: (Pin) -> Void
+
+    var body: some View {
+        if !layout.pins.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(layout.pins) { pin in
+                        let on = isOn(pin)
+                        HStack(spacing: 5) {
+                            Button { activate(pin) } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: pin.icon).font(.system(size: 10, weight: .bold))
+                                    Text(pin.label.uppercased()).font(.system(size: 9, weight: .black)).tracking(0.6)
+                                        .lineLimit(1).fixedSize()
+                                }
+                                .foregroundStyle(on ? Color.black : Theme.text)
+                            }.buttonStyle(.plain)
+                            Button { layout.unpin(pin.id) } label: {
+                                Image(systemName: "xmark").font(.system(size: 7, weight: .black))
+                                    .foregroundStyle(on ? Color.black.opacity(0.7) : Theme.secondary)
+                                    .frame(width: 12, height: 12).contentShape(Rectangle())
+                            }.buttonStyle(.plain).help("Unpin")
+                        }
+                        .padding(.horizontal, 8).padding(.vertical, 5)
+                        .background(on ? Theme.neon : Theme.canvas.opacity(0.8))
+                        .clipShape(RoundedRectangle(cornerRadius: 5))
+                        .overlay(RoundedRectangle(cornerRadius: 5).stroke(on ? Theme.neon : Theme.border))
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Apply onDrag only when editing, so idle tabs stay plain clickable buttons.
+extension View {
+    @ViewBuilder func onDrag(if enabled: Bool, _ provider: @escaping () -> NSItemProvider) -> some View {
+        if enabled { self.onDrag(provider) } else { self }
+    }
+}
