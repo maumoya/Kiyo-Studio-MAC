@@ -432,6 +432,8 @@ struct SourcePanel: View {
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain).help("Film with \(d.localizedName) in Kiyo Pro, with all its effects")
         }
+        let driven = m.cameras.first { $0.supported && (m.hwDevice.isEmpty ? true : $0.index == m.hwDevice) }
+        if driven?.id == "1532:0e05" { KiyoProLensCard() }
         Card {
             VStack(alignment: .leading, spacing: 6) {
                 if cams.isEmpty { Text("No camera found. Plug one in.").font(.system(size: 10)).foregroundStyle(Theme.secondary) }
@@ -588,5 +590,53 @@ enum HeadlessCompare {
         }
         if AVCaptureDevice.authorizationStatus(for: .video) == .authorized { go() }
         else { AVCaptureDevice.requestAccess(for: .video) { _ in go() } }
+    }
+}
+
+/// Kiyo Pro (1532:0e05) lens settings that live in the Razer extension unit: field of view, HDR and autofocus
+/// mode, plus save to the camera's settings memory. Runs `kiyoctl razer ...`, which works while other apps film.
+/// The camera cannot report these back, so the card shows what was last sent, not a reading.
+struct KiyoProLensCard: View {
+    @AppStorage("kiyoPro.fov") private var fov = "wide"
+    @AppStorage("kiyoPro.hdr") private var hdr = "off"
+    @AppStorage("kiyoPro.hdrMode") private var hdrMode = "bright"
+    @AppStorage("kiyoPro.af") private var af = "responsive"
+    @State private var status = "Not measured on a Kiyo Pro yet: values are what was sent, the camera cannot report them."
+
+    private func send(_ args: [String]) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let r = Kiyoctl.run(["razer"] + args)
+            let text = r.out.trimmingCharacters(in: .whitespacesAndNewlines)
+            DispatchQueue.main.async { status = r.code == 0 ? "Sent: " + text : "Refused: " + text }
+        }
+    }
+
+    private func row(_ title: String, _ items: [(String, String)], _ sel: Binding<String>, _ setting: String) -> some View {
+        HStack {
+            Text(title).font(.system(size: 9, weight: .bold)).tracking(1).foregroundStyle(Theme.secondary)
+            Spacer()
+            Picker("", selection: Binding(get: { sel.wrappedValue }, set: { sel.wrappedValue = $0; send([setting, $0]) })) {
+                ForEach(items, id: \.0) { Text($0.1).tag($0.0) }
+            }.pickerStyle(.segmented).labelsHidden().frame(width: 240)
+        }
+    }
+
+    var body: some View {
+        SectionHeader(title: "Kiyo Pro lens", trailing: "Razer unit")
+        Card {
+            VStack(alignment: .leading, spacing: 8) {
+                row("FIELD OF VIEW", [("wide", "Wide 103°"), ("medium", "Medium 90°"), ("narrow", "Narrow 80°")], $fov, "fov")
+                row("HDR", [("off", "Off"), ("on", "On")], $hdr, "hdr")
+                row("HDR MODE", [("bright", "Bright"), ("dark", "Dark")], $hdrMode, "hdr-mode")
+                row("AUTOFOCUS", [("responsive", "Responsive"), ("passive", "Passive")], $af, "af")
+                HStack {
+                    Button("SAVE TO CAMERA") { send(["save-to-camera", "--yes"]) }
+                        .buttonStyle(OutlineButtonStyle())
+                        .help("Keep these settings in the camera's settings memory across a replug. Never touches firmware.")
+                    Spacer()
+                }
+                Text(status).font(.system(size: 9)).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 }
