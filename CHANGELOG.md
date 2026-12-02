@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Camera build 26: hand pose (gestures) runs at full rate only while a hand was seen in the last 1.5 s; otherwise a scan 4 times a second. Bench, 1080p at 30 fps with face landmarks: hand runs 14.4/s -> 3.7/s, CPU 7.25% -> 5.8% of one core.
 - LOOK AGE (STYLE skin metrics): new estimate from Apple Vision's image feature print of a level face crop plus a small linear read-out fitted on FairFace (CC BY 4.0). Held-out error: 13.7 → 7.5 years MAE (10,801 faces). OS frameworks only, no model file; frames stay in memory. Bench: `extras/age-bench`.
 - Kiyo Studio checks GitHub once a day for a newer release and shows a banner (GET IT / LATER). Off switch on the APP tab: "Check for updates daily".
 - `scripts/install.sh`: one-line install or update of kiyoctl. It checks the zip's SHA-256 against the release's signed SLSA provenance before it builds; `--check` only reports.
