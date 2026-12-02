@@ -3,6 +3,7 @@
 import SwiftUI
 import AppKit
 import ServiceManagement
+import UniformTypeIdentifiers
 
 /// Hardware controls shown in the CAMERA tab, in this order.
 let hwControls: [(key: String, label: String)] = [
@@ -157,6 +158,27 @@ final class StudioModel: ObservableObject {
 
     func hwAuto(_ key: String) -> Bool { (hw[key]?.value ?? 0) != 0 }
 
+    /// One-shot lock: the camera meters exposure (or white balance) once, then holds it. Uses `kiyoctl autoexpose` /
+    /// `autowb`; an older kiyoctl without them gets the same steps through get/set.
+    func lockAuto(wb: Bool) {
+        let mode = wb ? "auto-white-balance-temp" : "auto-exposure-mode", val = wb ? "white-balance-temp" : "exposure-time-abs"
+        let t0 = Date()
+        work.async {
+            var r = Kiyoctl.run([wb ? "autowb" : "autoexpose"])
+            if r.code == 2 {   // kiyoctl before 0.5: no such command
+                Kiyoctl.run(["set", mode, wb ? "1" : "8"]); Thread.sleep(forTimeInterval: 1.5)
+                let v = Kiyoctl.run(["get", val]).out.trimmingCharacters(in: .whitespacesAndNewlines)
+                Kiyoctl.run(["set", mode, wb ? "0" : "1"]); r = Kiyoctl.run(["set", val, v])
+                r.out = r.code == 0 ? "\(wb ? "white balance" : "exposure") locked at \(v)" : r.out
+            }
+            let secs = Date().timeIntervalSince(t0)
+            DispatchQueue.main.async {
+                self.message = (r.out.split(separator: "\n").first.map(String.init) ?? "") + String(format: " (%.1f s)", secs)
+                self.refreshHardware()
+            }
+        }
+    }
+
     // MARK: profiles
 
     func save() {
@@ -249,6 +271,40 @@ final class StudioModel: ObservableObject {
         p.allowsMultipleSelection = false
         if p.runModal() == .OK, let u = p.url { useMedia(u) }
     }
+
+    /// Imports a .cube 3D colour LUT: validates it, copies it into the shared folder, and turns it on.
+    func useLUT(_ src: URL) {
+        guard let dir = SharedMedia.folder else { message = "The shared folder is missing. Reinstall Kiyo Studio."; return }
+        let fm = FileManager.default
+        do {
+            guard src.pathExtension.lowercased() == "cube" else { message = "Pick a .cube LUT file."; return }
+            guard let text = try? String(contentsOf: src, encoding: .utf8), CubeLUT.parse(text) != nil else {
+                message = "That .cube file is not a usable 3D LUT (needs LUT_3D_SIZE 2–64 and matching RGB rows)."; return
+            }
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o755])
+            try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path)
+            let stamp = String(Int(Date().timeIntervalSince1970))
+            let name = "lut-\(stamp).cube"
+            for old in (try? fm.contentsOfDirectory(atPath: dir.path)) ?? [] where old.hasPrefix("lut-") {
+                try? fm.removeItem(at: dir.appendingPathComponent(old))
+            }
+            let dst = dir.appendingPathComponent(name)
+            try fm.copyItem(at: src, to: dst)
+            try fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: dst.path)
+            fx.lut = "\(name)?\(stamp)"
+            message = "LUT set: \(src.lastPathComponent)"
+        } catch { message = "Could not use that LUT: \(error.localizedDescription)" }
+    }
+
+    func chooseLUT() {
+        let p = NSOpenPanel()
+        p.allowedContentTypes = [UTType(filenameExtension: "cube") ?? .data]
+        p.allowsMultipleSelection = false
+        if p.runModal() == .OK, let u = p.url { useLUT(u) }
+    }
+
+    /// Turns the imported LUT off (keeps the file so it can be re-enabled is not needed — clears the setting).
+    func clearLUT() { fx.lut = "" }
 
     /// Downloads a picture or video from a link you paste (for example from the Zoom or Microsoft gallery).
     func downloadMedia() {
@@ -361,6 +417,7 @@ final class StudioModel: ObservableObject {
         if fx.skinView != "off" { e.append(ActiveFX(label: "SKIN VIEW", tab: "STYLE") { $0.skinView = "off" }) }
         if fx.overlay != "none" { e.append(ActiveFX(label: "\(fx.overlay.uppercased()) FRAME", tab: "STYLE") { $0.overlay = "none" }) }
         if fx.skinMetrics { e.append(ActiveFX(label: "SKIN METRICS", tab: "STYLE") { $0.skinMetrics = false }) }
+        if !fx.lut.isEmpty { e.append(ActiveFX(label: "LUT", tab: "STYLE") { $0.lut = "" }) }
         return e
     }
 }
@@ -370,6 +427,7 @@ final class StudioModel: ObservableObject {
 struct StudioView: View {
     @ObservedObject var m: StudioModel
     @ObservedObject var preview: CamPreview
+    @StateObject private var layout = LayoutModel()
     @State private var sub: [String: String] = [:]
     @State private var allBackups = false
 
@@ -400,6 +458,14 @@ struct StudioView: View {
             if m.needsRestart {
                 Text("RESTART TO FINISH THE UPDATE").font(.system(size: 10, weight: .black)).foregroundStyle(.yellow)
                 Button("RESTART MAC…") { m.askRestart() }.buttonStyle(OutlineButtonStyle(color: .yellow))
+            }
+            if layout.editing {
+                Button("RESET") { layout.resetLayout() }.buttonStyle(OutlineButtonStyle(color: Theme.secondary))
+                    .help("Put the tabs, names and pins back to how the app shipped")
+                Button("DONE") { layout.editing = false }.buttonStyle(OutlineButtonStyle())
+            } else {
+                Button("ARRANGE") { layout.editing = true }.buttonStyle(OutlineButtonStyle(color: Theme.secondary))
+                    .help("Drag tabs to reorder, rename them, and right-click any tab or switch to pin it")
             }
             Button("INSTALL") { m.onInstall() }.buttonStyle(OutlineButtonStyle())
             Button("REMOVE") { m.onRemove() }.buttonStyle(OutlineButtonStyle(color: Theme.danger))
@@ -439,6 +505,7 @@ struct StudioView: View {
                     if (m.live["crying"] as? Bool) == true { effectChip("POUT 😢") }
                 }
                 quickSwitches
+                PinStrip(layout: layout, isOn: pinOn, activate: pinActivate)
                 Spacer()
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
@@ -467,8 +534,55 @@ struct StudioView: View {
         }
     }
 
+    // MARK: pinned features (right-click "Pin to screen" → quick-access strip)
+
+    /// Is this pinned feature currently on / selected?
+    /// Split a "sub:<tab>:<area>" pin id into (tab, area). Tab and area ids carry no colon.
+    private func subParts(_ id: String) -> (String, String)? {
+        guard id.hasPrefix("sub:") else { return nil }
+        let p = id.dropFirst(4).split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+        guard p.count == 2 else { return nil }
+        return (String(p[0]), String(p[1]))
+    }
+
+    /// The area id shown for a tab when nothing is picked yet (its first default area).
+    private func firstSub(_ tab: String) -> String {
+        switch tab {
+        case "CAMERA": return Self.cameraSubs.first ?? ""
+        case "EFFECTS": return Self.effectsSubs.first ?? ""
+        case "STYLE": return Self.styleSubs.first ?? ""
+        default: return ""
+        }
+    }
+
+    func pinOn(_ pin: Pin) -> Bool {
+        if pin.id.hasPrefix("tab:") { return m.tab == String(pin.id.dropFirst(4)) }
+        if let (tab, area) = subParts(pin.id) { return m.tab == tab && (sub[tab] ?? firstSub(tab)) == area }
+        switch pin.id {
+        case "sw:MIRROR": return m.fx.mirror
+        case "sw:EYE CONTACT": return m.fx.eyes
+        case "sw:FOLLOW ME": return m.fx.frame
+        case "sw:SCREEN COACH": return m.coach.on
+        default: return false
+        }
+    }
+
+    /// Run a pinned feature: jump to its tab, or flip its switch.
+    func pinActivate(_ pin: Pin) {
+        if pin.id.hasPrefix("tab:") { m.tab = String(pin.id.dropFirst(4)); return }
+        if let (tab, area) = subParts(pin.id) { m.tab = tab; sub[tab] = area; return }
+        switch pin.id {
+        case "sw:MIRROR": m.fx.mirror.toggle()
+        case "sw:EYE CONTACT": m.fx.eyes.toggle()
+        case "sw:FOLLOW ME": m.fx.frame.toggle()
+        case "sw:SCREEN COACH": m.coach.on ? m.stopCoach() : m.startCoach(); m.tab = "COACH"
+        default: break
+        }
+    }
+
     func quick(_ title: String, _ icon: String, _ on: Bool, _ act: @escaping () -> Void) -> some View {
-        Button(action: act) {
+        let pid = "sw:\(title)"
+        return Button(action: act) {
             HStack(spacing: 5) {
                 Image(systemName: icon).font(.system(size: 11, weight: .bold))
                 Text("\(title) \(on ? "ON" : "OFF")").font(.system(size: 10, weight: .black)).tracking(0.8)
@@ -479,13 +593,18 @@ struct StudioView: View {
             .clipShape(RoundedRectangle(cornerRadius: 5))
             .overlay(RoundedRectangle(cornerRadius: 5).stroke(on ? Theme.neon : Theme.border))
         }
+        .contextMenu {
+            Button(layout.isPinned(pid) ? "Unpin from screen" : "Pin to screen") {
+                if !layout.togglePin(Pin(id: pid, label: title, icon: icon)) { NSSound.beep() }
+            }
+        }
         .buttonStyle(.plain)
         .help("Turn \(title.lowercased()) \(on ? "off" : "on")")
     }
 
     var sidebar: some View {
         VStack(spacing: 0) {
-            TabBar(items: ["CAMERA", "EFFECTS", "STYLE", "COACH", "CHECK", "APP"], selection: $m.tab)
+            ArrangeableTabBar(layout: layout, selection: $m.tab)
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     switch m.tab {
@@ -513,7 +632,7 @@ struct StudioView: View {
     static let cameraSubs = ["CAMERAS", "CAPABILITIES", "TEST", "COMPARE"]
     @ViewBuilder var cameraTab: some View {
         let s = subBinding("CAMERA", "CAMERAS")
-        SubTabBar(items: Self.cameraSubs, selection: s)
+        ArrangeableSubTabBar(layout: layout, tab: "CAMERA", defaults: Self.cameraSubs, selection: s)
         switch s.wrappedValue {
         case "CAPABILITIES":
         SectionHeader(title: "Capabilities", trailing: m.capsCamera)
@@ -553,7 +672,7 @@ struct StudioView: View {
     static let effectsSubs = ["RAZER KIYO", "PRESETS", "SCREEN"]
     @ViewBuilder var effectsTab: some View {
         let s = subBinding("EFFECTS", "RAZER KIYO")
-        SubTabBar(items: Self.effectsSubs, selection: s)
+        ArrangeableSubTabBar(layout: layout, tab: "EFFECTS", defaults: Self.effectsSubs, selection: s)
         switch s.wrappedValue {
         case "PRESETS":
             if m.hw.isEmpty { Card { Text("Plug in a Razer Kiyo to use zoom and focus presets.").font(.system(size: 11)).foregroundStyle(Theme.secondary) } }
@@ -582,6 +701,19 @@ struct StudioView: View {
                 NeonSlider(title: "Tint", value: $m.fx.tint, range: -1...1, displayValue: String(format: "%+.2f", m.fx.tint))
                 NeonSlider(title: "Sharpen", value: $m.fx.sharpen, range: 0...2, displayValue: String(format: "%.2f", m.fx.sharpen))
                 ToggleRow(title: "Mirror", isOn: $m.fx.mirror)
+            }
+        }
+        SectionHeader(title: "Color LUT")
+        Card {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(m.fx.lut.isEmpty ? "Import a .cube 3D LUT (Resolve, Lightroom, film looks) to grade the whole picture." : "In use: \(m.fx.lut.split(separator: "?").first ?? "")")
+                    .font(.system(size: 11)).foregroundStyle(Theme.secondary)
+                HStack(spacing: 8) {
+                    Button("IMPORT .CUBE LUT…") { m.chooseLUT() }.buttonStyle(OutlineButtonStyle())
+                    if !m.fx.lut.isEmpty {
+                        Button("REMOVE") { m.clearLUT() }.buttonStyle(OutlineButtonStyle())
+                    }
+                }
             }
         }
         case "SCREEN":
@@ -670,6 +802,13 @@ struct StudioView: View {
                                                                     set: { m.setHW("auto-exposure-mode", $0 ? 8 : 1) }))
                     ToggleRow(title: "Backlight compensation", isOn: Binding(get: { m.hwAuto("backlight-compensation") },
                                                                              set: { m.setHW("backlight-compensation", $0 ? 1 : 0) }))
+                    HStack(spacing: 8) {
+                        Button("LOCK EXPOSURE") { m.lockAuto(wb: false) }.buttonStyle(OutlineButtonStyle())
+                            .help("Meter once, then hold: stops the picture pumping (kiyoctl autoexpose)")
+                        Button("LOCK WHITE BALANCE") { m.lockAuto(wb: true) }.buttonStyle(OutlineButtonStyle())
+                            .help("Meter the colour once, then hold it (kiyoctl autowb)")
+                        Spacer()
+                    }
                 }
             }
             Card {
@@ -691,7 +830,7 @@ struct StudioView: View {
     @ViewBuilder var styleTab: some View {
         let s = subBinding("STYLE", "MASKS")
         Card { ToggleRow(title: "Detection", subtitle: "Shows the face box and gesture name on the picture", isOn: $m.fx.debug) }
-        SubTabBar(items: Self.styleSubs, selection: s)
+        ArrangeableSubTabBar(layout: layout, tab: "STYLE", defaults: Self.styleSubs, selection: s)
         switch s.wrappedValue {
         case "FRAMES": framesSection
         case "GESTURES":

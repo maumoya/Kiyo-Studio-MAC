@@ -18,6 +18,7 @@ struct FXSettings: Codable, Equatable {
     var bg = "none"
     var blur = 16.0         // 4...40
     var media = ""          // custom: "file-name?stamp" in /Users/Shared/KiyoDriver/
+    var lut = ""            // colour LUT: "file-name?stamp" (.cube) in the shared folder, "" = off
     var scene = "studio"    // fixed: studio, grid, sunset, office; dynamic: aurora, flow, bokeh, pulse
     // Framing and eyes
     var frame = false       // follow the main subject
