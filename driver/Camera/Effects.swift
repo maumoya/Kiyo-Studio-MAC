@@ -87,6 +87,7 @@ final class FXEngine {
     private var sprites: [String: CIImage] = [:]
     private var scenes: [String: CIImage] = [:]
     private let media = MediaBackground()
+    private let lut = LUTBank()
     private let looks = Looks()
     private let t0 = Date()
     private var lastRender = Date()
@@ -567,6 +568,7 @@ final class FXEngine {
         if abs(s.warmth) > 0.01 || abs(s.tint) > 0.01 {
             o = gains(o, r: 1 + 0.12 * s.warmth, g: 1 - 0.08 * s.tint, b: 1 - 0.12 * s.warmth)
         }
+        if !s.lut.isEmpty, let graded = lut.apply(o, s.lut) { o = graded }
         return o
     }
 
