@@ -23,6 +23,8 @@
 
 # kiyoctl: Razer Kiyo driver and camera settings for Mac
 
+**Versions available:** **Mac** (this repo) · Windows (coming soon) · iOS (coming soon) · [Website](https://maumoya.github.io/Kiyo-Studio-MAC/)
+
 The missing **Razer Kiyo Mac driver** software: camera controls for the **Razer Kiyo webcam** on macOS
 (MacBook, iMac, Mac mini, Apple Silicon and Intel): focus, exposure, white balance, zoom and the rest.
 Razer ships no Mac software for this camera (Razer Synapse does not support it on macOS), so on a Mac it
