@@ -74,7 +74,7 @@ static const Control CONTROLS[] = {
 typedef struct {
     IOUSBInterfaceInterface **intf; /* the VideoControl interface */
     int vid, pid, ifnum, camera_id, processing_id;
-    int xu_id, speed, bcd; /* Razer extension unit (-1: none), USB speed, device release (firmware) */
+    int xu_id, speed, bcd, spec; /* Razer extension unit (-1: none), USB speed, device release (firmware), bcdUSB (0x0300+ = USB 3 device) */
     char name[128];
 } Camera;
 
@@ -151,6 +151,8 @@ static int find_cameras(Camera *out, int max) {
                 CFStringRef s = IORegistryEntryCreateCFProperty(svc, CFSTR("USB Product Name"), kCFAllocatorDefault, 0);
                 if (!s || !CFStringGetCString(s, cam.name, sizeof cam.name, kCFStringEncodingUTF8)) strcpy(cam.name, "USB camera");
                 if (s) CFRelease(s);
+                CFNumberRef b = IORegistryEntryCreateCFProperty(svc, CFSTR("bcdUSB"), kCFAllocatorDefault, 0);
+                if (b) { CFNumberGetValue(b, kCFNumberIntType, &cam.spec); CFRelease(b); }
                 out[n++] = cam;
             }
             (*dev)->Release(dev);
@@ -859,12 +861,17 @@ static int cmd_info(const Camera *cam) {
     printf("camera     %s (%04x:%04x)\n", cam->name, cam->vid, cam->pid);
     printf("model      %s%s%s\n", m ? m->name : "not a known Razer model", m ? ", " : "", m ? m->video : "");
     printf("usb        %s\n", speed_name(cam->speed));
+    /* Warn only when the camera can do USB 3 but is linked slower (a USB 2 port, hub or cable).
+       A USB 2 camera (bcdUSB 0x02xx, like the original Kiyo) on a USB 2 link is at full speed. */
+    int slow = cam->spec >= 0x0300 && cam->speed < 3;
+    printf("usbdevice  %s\n", cam->spec >= 0x0300 ? "USB 3" : cam->spec ? "USB 2" : "unknown");
+    printf("usbslow    %s\n", slow ? "yes: a USB 3 camera on a USB 2 link (port, hub or cable)" : "no");
     printf("firmware   %x.%02x (device release)\n", cam->bcd >> 8, cam->bcd & 0xFF);
     if (get(cam, "zoom-abs", GET_MIN, &lo) && get(cam, "zoom-abs", GET_MAX, &hi)) printf("zoom       %ld to %ld (about %.0f to %.0f degrees wide)\n", lo, hi, fov_deg(lo), fov_deg(hi));
     printf("pan/tilt   %s\n", pantilt_get(cam, GET_CUR, &p, &t) ? "yes" : "no");
     printf("razer      %s\n", m && m->razer && cam->xu_id >= 0 ? (m->razer == RAZER_PRO ? "yes: kiyoctl razer fov|hdr|hdr-mode|af ..." : "yes: kiyoctl razer ...")
                                                           : "no (only the Kiyo Pro and Kiyo Pro Ultra have these settings)");
-    if (m && m->razer == RAZER_ULTRA && cam->speed < 3) printf("tip        plug it into a USB 3 port: on USB 2 it cannot send 4K\n");
+    if (slow) printf("tip        plug it into a USB 3 port: on USB 2 it cannot send 4K\n");
     return 0;
 }
 
