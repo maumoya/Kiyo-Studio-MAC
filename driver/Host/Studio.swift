@@ -637,7 +637,7 @@ struct StudioView: View {
     }
 
     // CAMERA: the camera itself. One camera list (feed, controls, device info), capabilities, tests.
-    static let cameraSubs = ["CAMERAS", "CAPABILITIES", "TEST", "COMPARE"]
+    static let cameraSubs = ["CAMERAS", "CAPABILITIES", "STEALTH", "TEST", "COMPARE"]
     @ViewBuilder var cameraTab: some View {
         let s = subBinding("CAMERA", "CAMERAS")
         ArrangeableSubTabBar(layout: layout, tab: "CAMERA", defaults: Self.cameraSubs, selection: s)
@@ -670,6 +670,7 @@ struct StudioView: View {
                 if m.caps.isEmpty { Text("Plug in the camera to scan it.").font(.system(size: 10)).foregroundStyle(Theme.secondary) }
             }
         }
+        case "STEALTH": StealthPanel(m: m)
         case "TEST": SourcePanel(m: m, section: "TEST")
         case "COMPARE": SourcePanel(m: m, section: "COMPARE")
         default: SourcePanel(m: m, section: "SOURCE")

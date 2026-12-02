@@ -38,6 +38,16 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate, OSSyste
             HeadlessCompare.run(to: args[i + 1], seconds: secs, kiyoPro: args.contains("--kiyo-pro"))
             return
         }
+        if args.contains("--guard-shot") {
+            // Headless proof: arm Guard, grab one frame, write it, report the count, exit.
+            StealthGuard.shared.arm()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+                let n = StealthGuard.shared.shots
+                FileHandle.standardError.write(Data("guard-shot: \(n) saved to \(StealthGuard.shared.folder.path)\n".utf8))
+                exit(n > 0 ? 0 : 2)
+            }
+            return
+        }
         model = StudioModel()
         model.onInstall = { [weak self] in self?.install() }
         model.onRemove = { [weak self] in self?.remove() }
