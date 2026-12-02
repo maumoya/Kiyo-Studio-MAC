@@ -124,6 +124,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate, OSSyste
 
     func showPrivacy(_ on: Bool) {
         privacyItem?.state = on ? .on : .off
+        model?.flashOn = !on
         statusItem?.button?.image = NSImage(systemSymbolName: on ? "video.slash.fill" : "camera.aperture",
                                             accessibilityDescription: on ? "Kiyo Studio: camera off" : "Kiyo Studio")
     }

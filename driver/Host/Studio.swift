@@ -29,6 +29,7 @@ final class StudioModel: ObservableObject {
     @Published var profile = "Default"
     @Published var profiles: [String] = []
     @Published var message = ""
+    @Published var flashOn = FXLink.read("kpv ") != "on"   // ring light lit = the real Kiyo is filming
     @Published var launchAtLogin = SMAppService.mainApp.status == .enabled
     @Published var tab = "CAMERA"
     @Published var needsRestart = false
@@ -533,7 +534,7 @@ struct StudioView: View {
                 }
                 let missing = m.caps.filter { !$0.present }.map(\.name)
                 if !missing.isEmpty {
-                    Text("Unavailable on this camera: " + missing.joined(separator: ", ") + ". The ring light uses its dial.")
+                    Text("Unavailable on this camera: " + missing.joined(separator: ", ") + ". Ring light: on/off in EFFECTS > FLASH, level on its dial.")
                         .font(.system(size: 10)).foregroundStyle(Theme.secondary)
                 }
                 if m.caps.isEmpty { Text("Plug in the camera to scan it.").font(.system(size: 10)).foregroundStyle(Theme.secondary) }
@@ -640,10 +641,15 @@ struct StudioView: View {
             }
         }
         default:
-            SectionHeader(title: "Flash", trailing: "ring light")
+            SectionHeader(title: "Flash", trailing: m.flashOn ? "ON" : "OFF")
             Card {
-                Text("The ring light (flash) turns on, off and dims with the dial on the camera. USB cannot switch it, so there is no button for it here.")
-                    .font(.system(size: 10)).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 8) {
+                    ToggleRow(title: "Ring light", isOn: Binding(get: { m.flashOn }, set: { want in
+                        if want != m.flashOn { Controller.shared?.togglePrivacy(via: "flash") }
+                    }))
+                    Text("The ring lights whenever the Razer Kiyo films, and Kiyo Pro films with it while any app (this preview too) watches. OFF closes the Razer Kiyo: the ring goes dark and apps see Camera off. Turn the dial on the ring to set its level; the camera takes no level over USB.")
+                        .font(.system(size: 10)).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
+                }
             }
             SectionHeader(title: m.hwCamera, trailing: "FW \(m.firmware)")
         if m.hw.isEmpty {
