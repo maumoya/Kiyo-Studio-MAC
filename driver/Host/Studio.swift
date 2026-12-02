@@ -20,6 +20,7 @@ final class StudioModel: ObservableObject {
     @Published var hwDevice = Kiyoctl.device    // which camera the hardware controls drive ("" = kiyoctl's pick)
     @Published var backupList: [Profiles.Backup] = []
     @Published var usb = ""                     // "USB 2 (480 Mb/s)" from kiyoctl info
+    @Published var usbSlow = false              // a USB 3 camera linked at USB 2 (kiyoctl info "usbslow")
     @Published var caps: [CamCap] = []          // what the real camera can do (0.4 scan)
     @Published var capsCamera = ""
     @Published var firmware = "n/a"
@@ -130,10 +131,12 @@ final class StudioModel: ObservableObject {
     func refreshHardware() {
         work.async {
             let r = Kiyoctl.show(), cams = Kiyoctl.cameras(), sc = Caps.scan()
-            let usb = Kiyoctl.run(["info"]).out.split(separator: "\n")
-                .first { $0.hasPrefix("usb") }.map { $0.dropFirst(3).trimmingCharacters(in: .whitespaces) } ?? ""
+            let info = Kiyoctl.run(["info"]).out.split(separator: "\n")
+            let usb = info.first { $0.hasPrefix("usb ") }.map { $0.dropFirst(3).trimmingCharacters(in: .whitespaces) } ?? ""
+            // Only a USB 3 camera on a slower link is worth a warning (kiyoctl 0.4+: "usbslow yes").
+            let slow = info.contains { $0.hasPrefix("usbslow") && $0.contains("yes") }
             DispatchQueue.main.async {
-                self.cameras = cams; self.usb = usb
+                self.cameras = cams; self.usb = usb; self.usbSlow = slow
                 self.caps = sc.caps; self.capsCamera = sc.camera
                 if let r { self.hw = r.controls; self.hwCamera = r.camera } else { self.hw = [:] }
             }
@@ -430,7 +433,7 @@ struct StudioView: View {
                     Spacer()
                     if preview.running, !preview.resolution.isEmpty { hudLabel(preview.resolution) }
                     if let fps = m.live["fps"] as? Double { hudLabel(String(format: "%.0f FPS", fps)) }
-                    if m.usb.hasPrefix("USB 2") { hudLabel("USB 2: USE A USB 3 PORT FOR 60 FPS").help("Plugged in at \(m.usb). A USB 3 port gives the camera room for full speed.") }
+                    if m.usbSlow { hudLabel("USB 2 LINK: USE A USB 3 PORT FOR 60 FPS").help("Plugged in at \(m.usb). A USB 3 port gives the camera room for full speed.") }
                     if let faces = m.live["faces"] as? Int { hudLabel("\(faces) FACE\(faces == 1 ? "" : "S")") }
                     if let g = m.live["gesture"] as? String, !g.isEmpty { effectChip("GESTURE: \(g.uppercased())") }
                     if (m.live["crying"] as? Bool) == true { effectChip("POUT 😢") }
