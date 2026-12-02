@@ -62,8 +62,8 @@ final class Grabber: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     static func physical() -> [AVCaptureDevice] {
         AVCaptureDevice.DiscoverySession(deviceTypes: [.external, .builtInWideAngleCamera, .continuityCamera],
                                          mediaType: .video, position: .unspecified).devices
-            .filter { $0.uniqueID != "6B1E5C0A-4C5B-4C0E-9B0A-4B49594F0001" && $0.modelID != "Kiyo Pro"
-                && !$0.localizedName.contains("Kiyo Pro") }
+            // By our device ID, not by name: a real "Razer Kiyo Pro" must stay pickable as a Source.
+            .filter { $0.uniqueID != "6B1E5C0A-4C5B-4C0E-9B0A-4B49594F0001" && $0.modelID != "Kiyo Pro" }
     }
 
     private func kiyo() -> AVCaptureDevice? {
