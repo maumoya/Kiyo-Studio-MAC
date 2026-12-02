@@ -141,6 +141,12 @@ kiyoctl watch                      # stay running; reload ~/.kiyoctl whenever th
 kiyoctl guard --notify             # stay running; log and announce every camera use and the app behind it
 kiyoctl privacy on                 # kill switch: apps get a black "Camera off" picture, real camera closed
 kiyoctl allow add us.zoom.xos      # allow-list: only listed apps get the Kiyo Pro camera (allow off = all)
+kiyoctl info                       # model, USB speed, firmware, zoom range in degrees, pan/tilt support
+kiyoctl models                     # the Razer models kiyoctl knows
+kiyoctl fov wide                   # wide, medium or narrow field of view (clamped to the camera)
+kiyoctl pantilt center             # or: kiyoctl pantilt <pan> <tilt>
+kiyoctl zoom-preset 2 save         # store the current zoom and pan/tilt as preset 2; recall with: zoom-preset 2
+kiyoctl razer mirror on            # Kiyo Pro Ultra settings; refuses on other models, never touches firmware
 kiyoctl -d 046d:085c show          # pick another camera by vendor:product
 ```
 
@@ -249,22 +255,28 @@ Teams, Meet, FaceTime, OBS) can pick. Every effect runs on the Mac; camera frame
 
 ### What Kiyo Studio looks like
 
-Real screenshots of Kiyo Studio 0.4.0 on a Mac (the current release is 0.5.0; see [What is new](#what-is-new-in-kiyo-studio) for the tabs added since). The controls are the app as it is; the picture area shows a
+Real screenshots of Kiyo Studio 0.5.0 (camera build 21) on a Mac. The controls are the app as it is; the picture area shows a
 drawn demo picture (marked DEMO PICTURE, not a camera frame and not a real person), because camera frames
 never leave the Mac and never go into this repository.
 
-| Camera: the Kiyo's own controls | Effects: picture, background, framing |
+| Camera > Source: any camera feeds Kiyo Pro | Camera > Test: live numbers, nothing saved |
 |---|---|
-| <img src="assets/studio-camera.png" alt="Kiyo Studio CAMERA tab: auto focus, white balance, exposure and backlight switches; brightness, contrast, saturation, sharpness, gain, white balance, exposure, focus and zoom sliders; zoom presets and the straight-lens button" width="100%"> | <img src="assets/studio-effects.png" alt="Kiyo Studio EFFECTS tab: exposure, brightness, contrast, saturation, vibrance, warmth, tint and sharpen sliders; mirror; background none, blur, fixed, dynamic or custom; follow me and eye contact" width="100%"> |
-| **Looks: characters and try-on** | **App: version, updates, what the camera can do** |
-| <img src="assets/studio-looks.png" alt="Kiyo Studio LOOKS tab: characters (wizard, strongman, tech suit, fox, mechanic, bug hero), try-on skin tone, haircut and clothes, and a cosmetic skin view with a not-medical-advice note" width="100%"> | <img src="assets/studio-app.png" alt="Kiyo Studio APP tab: launch at login, check for updates, open backups, version 0.4.0 build 17 with the feature list and install progress, and the camera's quality and frame-rate table" width="100%"> |
+| <img src="assets/studio-camera.png" alt="Kiyo Studio CAMERA tab, Source sub-tab: pick the physical camera (Razer Kiyo or an ASUS USB2.0 webcam) that feeds the Kiyo Pro camera; Kiyo Pro never lists itself" width="100%"> | <img src="assets/studio-test.png" alt="Kiyo Studio CAMERA tab, Test sub-tab on a Razer Kiyo: 30 fps, 0 frame drops, 1920x1080, 2.07 MP, 16:9, pixel format, raw and JPEG bitrate, unique colours, average RGB, lightness, luminosity, brightness, hue, saturation, noise and a score of 91 of 100 with its formula" width="100%"> |
+| **Style: masks, frames, gestures, analysis** | **Check: is the face in a call real?** |
+| <img src="assets/studio-style.png" alt="Kiyo Studio STYLE tab: detection switch, sub-tabs Masks, Frames, Gestures and Analysis; pets (dog, cat, bunny, shades, crown) and characters (wizard, strongman, tech suit, fox, mechanic, bug hero)" width="100%"> | <img src="assets/studio-check.png" alt="Kiyo Studio CHECK tab: call check heuristic note, call window picker with SHOW ALL WINDOWS and CHECK WINDOW, and Select a camera with Razer Kiyo or Kiyo Pro and RUN ANALYSIS" width="100%"> |
+
+The app has six main tabs (CAMERA, EFFECTS, STYLE, COACH, CHECK, APP); each one has sub-tabs you move through
+with the left and right arrows.
 
 Build it with Xcode: `cd driver && python3 genproj.py && ./build.sh`, then open `KiyoDriver.app` and click **INSTALL**.
 The first launch and every install show the terms ([TERMS.md](TERMS.md)); nothing installs until you click
 **OK, accept and install**. **UNINSTALL ALL** removes everything (see [Uninstall everything](#uninstall-everything)).
 Signing needs your own Apple team ID (set it in your environment; it is never stored in this repo).
 
-- **Camera**: every Kiyo control (focus, exposure, white balance, zoom), zoom presets, profiles, straight lens.
+- **Camera** (sub-tabs Source, Capabilities, Test, Compare, Device): every Kiyo control (focus, exposure, white
+  balance, zoom), a **Zoom presets** menu (presets 1 to 5), profiles, straight lens. The preview shows the
+  resolution and warns when the Kiyo runs on USB 2; with two Kiyos, **CONTROL THIS ONE** picks which one the
+  sliders drive. Device shows firmware, USB, driver and every camera.
   - **Source**: feed the Kiyo Pro camera from any physical camera (a USB webcam such as the Razer Kiyo or an
     ASUS webcam, the built-in camera, Continuity Camera). If that camera is unplugged, Kiyo Pro falls back to
     the Razer Kiyo and switches back when it returns. Kiyo Pro never lists itself.
@@ -273,14 +285,16 @@ Signing needs your own Apple team ID (set it in your environment; it is never st
   - **Compare**: tests every camera for 5 seconds and shows them side by side (`KiyoDriver --compare out.json`
     does the same without a window; `--kiyo-pro` tests the Kiyo Pro camera as a call app sees it).
   - Cameras that send only damaged MJPEG get a raw YUY2 retry (an ASUS USB2.0 webcam went from 0 to 7.5 fps).
-- **Effects**: blur or replace the background. Use your own picture (a file or a picture link), or pick one from
+- **Effects** (sub-tabs Razer Kiyo, Presets, Screen): blur or replace the background. Use your own picture (a file or a picture link), or pick one from
   the free [Zoom](https://www.zoom.com/en/products/virtual-meetings/features/virtual-background-library/) and
   [Microsoft Teams](https://adoption.microsoft.com/en-us/microsoft-teams/custom-backgrounds-gallery/)
   background pages. Studio light, neon, sharpen, follow me (auto framing). Quality: Fast send (720p) or Best (1080p).
-- **Style** (the old Fun and Looks tabs in one): six original characters (wizard, caped strongman, tech suit,
+- **Style** (sub-tabs Masks, Frames, Gestures, Analysis, with a Detection switch on top): six original characters (wizard, caped strongman, tech suit,
   speedy fox, mechanic, bug hero) that follow your mouth, eyes and brows; dog, cat and bunny skins, shades and
-  crown; hand gestures (heart, thumbs up, peace, rock on) and a crying pout; try-on (skin tone, haircut and
-  hair colour, clothes) and a cosmetic skin view (not a medical check).
+  crown; frames drawn over the picture; hand gestures (heart, thumbs up, peace, rock on, and wave, clap and
+  hands-up confetti) and a crying pout; **Nudge** shakes the Kiyo Pro picture with a short buzz; try-on (skin
+  tone, haircut and hair colour, clothes) and a cosmetic skin view with skin metrics (texture, fine lines, red
+  spots, look age). Not a medical check.
 - **Check**: pick a call window (Zoom, Meet, Teams, FaceTime, a browser) and read a live AI to REAL scale for
   how likely the other person's video is generated or face-swapped, with one bar per sign (skin pulse, blinks,
   landmark jitter, blend seams, noise mismatch, lighting). Apple frameworks only, no outside model; frames stay
@@ -289,7 +303,7 @@ Signing needs your own Apple team ID (set it in your environment; it is never st
   (also Control-Option-Command-K).
 - **Coach**: Screen Coach. Point the Kiyo at a screen you cannot capture (a BIOS or firmware update, a boot
   menu). It reads each step out loud and points at the key to press. It never runs an update or presses a key.
-- **App**: launch at login, a camera scan that shows only what your camera can do, and a **Use in calls** card
+- **App**: launch at login, the last 3 backups with **RESTORE** (older ones on click), a camera scan that shows only what your camera can do, and a **Use in calls** card
   (pick Kiyo Pro in a call app; TEST IN BROWSER opens a webcam test page).
 - **Updates**: Kiyo Studio checks GitHub once a day and shows a banner (GET IT / LATER); turn it off on the APP
   tab with "Check for updates daily". A newer app swaps in its camera by itself; macOS starts a swapped camera
@@ -299,11 +313,12 @@ Signing needs your own Apple team ID (set it in your environment; it is never st
 
 | Version | What you get |
 |---|---|
+| 0.5.0 build 21 | six main tabs with sub-tabs; STYLE frames, Nudge, wave, clap and confetti gestures, skin metrics; zoom presets menu, backups with RESTORE, USB 2 warning, Kiyo picker; `kiyoctl info`, `models`, `fov`, `pantilt`, `zoom-preset`, `razer` (35 of 35 [options](docs/PARITY-kiyo-control.md) matched) |
 | 0.5.0 | **CHECK** tab: a live AI to REAL scale for the other person's video in a call |
 | 0.4.1 | **CAMERA** tab: any camera as the source, a live camera test and a 5 s compare of every camera |
 | 0.4.0 | **STYLE** tab (characters, try-on, skin view), camera scan, Use in calls, Fast or Best quality |
 | 0.4 Guard | kill switch, app allow-list, bypass warning, tamper-evident camera log, signed releases with `kiyoctl verify`, terms before install, **UNINSTALL ALL** |
-| next | daily update check with an off switch; one-line `scripts/install.sh`; [option parity](docs/PARITY-kiyo-control.md) with f0ns/kiyo-control |
+| next | daily update check with an off switch; one-line `scripts/install.sh` |
 
 Full details: [CHANGELOG.md](CHANGELOG.md).
 
