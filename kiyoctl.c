@@ -74,7 +74,7 @@ static const Control CONTROLS[] = {
 typedef struct {
     IOUSBInterfaceInterface **intf; /* the VideoControl interface */
     int vid, pid, ifnum, camera_id, processing_id;
-    int xu_id, speed, bcd; /* Razer extension unit (-1: none), USB speed, device release (firmware) */
+    int xu_id, speed, bcd, spec; /* Razer extension unit (-1: none), USB speed, device release (firmware), bcdUSB (0x0300+ = USB 3 device) */
     char name[128];
 } Camera;
 
@@ -151,6 +151,8 @@ static int find_cameras(Camera *out, int max) {
                 CFStringRef s = IORegistryEntryCreateCFProperty(svc, CFSTR("USB Product Name"), kCFAllocatorDefault, 0);
                 if (!s || !CFStringGetCString(s, cam.name, sizeof cam.name, kCFStringEncodingUTF8)) strcpy(cam.name, "USB camera");
                 if (s) CFRelease(s);
+                CFNumberRef b = IORegistryEntryCreateCFProperty(svc, CFSTR("bcdUSB"), kCFAllocatorDefault, 0);
+                if (b) { CFNumberGetValue(b, kCFNumberIntType, &cam.spec); CFRelease(b); }
                 out[n++] = cam;
             }
             (*dev)->Release(dev);
@@ -695,12 +697,14 @@ static int cmd_straight(const Camera *cam, int argc, char **argv) {
 
 /* ---------- models, pan/tilt, field of view, zoom presets, Razer settings ---------- */
 
-/* What each Razer model can do. Only the Kiyo Pro Ultra answers the Razer extension unit. */
+/* What each Razer model can do. Two command sets ride the Razer extension unit (same GUID, selector 1, 8 bytes):
+ * the Kiyo Pro's lens set (field of view, HDR, autofocus mode) and the Kiyo Pro Ultra's picture set. */
+enum { RAZER_NONE = 0, RAZER_ULTRA = 1, RAZER_PRO = 2 };
 typedef struct { int pid; const char *name, *video; int razer; } Model;
 static const Model MODELS[] = {
-    {0x0E03, "Razer Kiyo", "1080p30, USB 2", 0},
-    {0x0E05, "Razer Kiyo Pro", "1080p60, USB 3", 0},
-    {0x0E08, "Razer Kiyo Pro Ultra", "4K30, USB 3", 1},
+    {0x0E03, "Razer Kiyo", "1080p30, USB 2", RAZER_NONE},
+    {0x0E05, "Razer Kiyo Pro", "1080p60, USB 3", RAZER_PRO},
+    {0x0E08, "Razer Kiyo Pro Ultra", "4K30, USB 3", RAZER_ULTRA},
     {0x0E0A, "Razer Kiyo V2 Pro", "USB 3", 0},
     {0x0E0C, "Razer Kiyo V2 X", "1080p, USB 2", 0},
 };
@@ -776,7 +780,10 @@ static int cmd_pantilt(const Camera *cam, const char *x, const char *y) {
 #define FULL_FOV_DEG (2 * atan(2 * tan(22 * M_PI / 180)) * 180 / M_PI)
 static double fov_deg(long zoom) { return 2 * atan(tan(FULL_FOV_DEG / 2 * M_PI / 180) * 100.0 / (zoom > 0 ? zoom : 100)) * 180 / M_PI; }
 
+static int cmd_razer(const Camera *cam, const char *what, const char *v);
 static int cmd_fov(const Camera *cam, const char *x) {
+    const Model *pm = model_of(cam);
+    if (x && pm && pm->razer == RAZER_PRO && cam->xu_id >= 0) return cmd_razer(cam, "fov", x); /* the real lens: 103/90/80 degrees */
     static const struct { const char *name; long zoom; } F[] = {{"wide", 100}, {"medium", 140}, {"narrow", 200}};
     long z, lo, hi;
     if (!get(cam, "zoom-abs", GET_CUR, &z)) { fprintf(stderr, "kiyoctl: this camera has no zoom\n"); return 1; }
@@ -854,17 +861,23 @@ static int cmd_info(const Camera *cam) {
     printf("camera     %s (%04x:%04x)\n", cam->name, cam->vid, cam->pid);
     printf("model      %s%s%s\n", m ? m->name : "not a known Razer model", m ? ", " : "", m ? m->video : "");
     printf("usb        %s\n", speed_name(cam->speed));
+    /* Warn only when the camera can do USB 3 but is linked slower (a USB 2 port, hub or cable).
+       A USB 2 camera (bcdUSB 0x02xx, like the original Kiyo) on a USB 2 link is at full speed. */
+    int slow = cam->spec >= 0x0300 && cam->speed < 3;
+    printf("usbdevice  %s\n", cam->spec >= 0x0300 ? "USB 3" : cam->spec ? "USB 2" : "unknown");
+    printf("usbslow    %s\n", slow ? "yes: a USB 3 camera on a USB 2 link (port, hub or cable)" : "no");
     printf("firmware   %x.%02x (device release)\n", cam->bcd >> 8, cam->bcd & 0xFF);
     if (get(cam, "zoom-abs", GET_MIN, &lo) && get(cam, "zoom-abs", GET_MAX, &hi)) printf("zoom       %ld to %ld (about %.0f to %.0f degrees wide)\n", lo, hi, fov_deg(lo), fov_deg(hi));
     printf("pan/tilt   %s\n", pantilt_get(cam, GET_CUR, &p, &t) ? "yes" : "no");
-    printf("razer      %s\n", m && m->razer && cam->xu_id >= 0 ? "yes: kiyoctl razer ..." : "no (only the Kiyo Pro Ultra has these settings)");
-    if (m && m->razer && cam->speed < 3) printf("tip        plug it into a USB 3 port: on USB 2 it cannot send 4K\n");
+    printf("razer      %s\n", m && m->razer && cam->xu_id >= 0 ? (m->razer == RAZER_PRO ? "yes: kiyoctl razer fov|hdr|hdr-mode|af ..." : "yes: kiyoctl razer ...")
+                                                          : "no (only the Kiyo Pro and Kiyo Pro Ultra have these settings)");
+    if (slow) printf("tip        plug it into a USB 3 port: on USB 2 it cannot send 4K\n");
     return 0;
 }
 
 static int cmd_models(void) {
     printf("%-6s %-22s %-16s %s\n", "pid", "model", "video", "razer settings");
-    for (int i = 0; i < NMODELS; i++) printf("%04x   %-22s %-16s %s\n", MODELS[i].pid, MODELS[i].name, MODELS[i].video, MODELS[i].razer ? "yes" : "no");
+    for (int i = 0; i < NMODELS; i++) printf("%04x   %-22s %-16s %s\n", MODELS[i].pid, MODELS[i].name, MODELS[i].video, MODELS[i].razer == RAZER_PRO ? "lens: fov, hdr, af" : MODELS[i].razer ? "picture: iso, ev, ..." : "no");
     return 0;
 }
 
@@ -926,6 +939,42 @@ static int razer_bytes(const char *what, const char *v, UInt8 cmd[8]) {
     return 0;
 }
 
+/* Kiyo Pro (1532:0e05) lens commands, from the publicly documented Synapse 3 captures. Every command is
+ * 0xFF, a register, then values. Field of view: register 0x01 [apply, 0x03, index]; medium and narrow need a
+ * first write with apply 0 and then the same write with apply 1. Fills up to 2 commands; returns how many
+ * (0 on a bad value, message printed). The camera keeps none of this across a replug until save-to-camera. */
+static const struct { const char *name; int deg; } PRO_FOV[] = {{"wide", 103}, {"medium", 90}, {"narrow", 80}};
+
+static int razer_pro_bytes(const char *what, const char *v, UInt8 cmd[2][8]) {
+    int b;
+    memset(cmd, 0, 16);
+    if (!strcmp(what, "fov") && v)
+        for (int i = 0; i < 3; i++) {
+            if (strcmp(v, PRO_FOV[i].name)) continue;
+            UInt8 c[] = {0xFF, 0x01, 0x00, 0x03, (UInt8)i};
+            memcpy(cmd[0], c, 5);
+            if (!i) return 1;
+            memcpy(cmd[1], c, 5);
+            cmd[1][2] = 0x01;
+            return 2;
+        }
+    if (!strcmp(what, "hdr") && on_off(v, &b)) { UInt8 c[] = {0xFF, 0x02, (UInt8)b}; memcpy(cmd[0], c, 3); return 1; }
+    if (!strcmp(what, "hdr-mode") && v) {
+        int h = !strcmp(v, "dark") ? 0 : !strcmp(v, "bright") ? 1 : -1;
+        if (h >= 0) { UInt8 c[] = {0xFF, 0x07, (UInt8)h}; memcpy(cmd[0], c, 3); return 1; }
+    }
+    if (!strcmp(what, "af") && v) {
+        int a = !strcmp(v, "responsive") ? 0 : !strcmp(v, "passive") ? 1 : -1;
+        if (a >= 0) { UInt8 c[] = {0xFF, 0x06, (UInt8)a}; memcpy(cmd[0], c, 3); return 1; }
+    }
+    fprintf(stderr, "kiyoctl: Kiyo Pro: razer fov wide|medium|narrow (103/90/80 degrees), hdr on|off,\n"
+                    "         hdr-mode dark|bright, af responsive|passive, save-to-camera --yes\n");
+    return 0;
+}
+
+/* Settings memory, not firmware. The Kiyo Pro takes the one store command; the Ultra a prepare and a store. */
+static const UInt8 RAZER_SAVE_PREP[8] = {0xC0, 0x09, 0x0A}, RAZER_SAVE[8] = {0xC0, 0x03, 0xA8};
+
 static int razer_send(const Camera *cam, const UInt8 cmd[8]) {
     UInt8 out[8], reply[8] = {0};
     memcpy(out, cmd, 8);
@@ -934,30 +983,43 @@ static int razer_send(const Camera *cam, const UInt8 cmd[8]) {
     return 1;
 }
 
-/* `kiyoctl razer --bytes <setting> <value>` prints the 8 bytes and sends nothing (needs no camera). */
-static int cmd_razer_bytes(const char *what, const char *v) {
-    UInt8 cmd[8];
-    if (!what || !razer_bytes(what, v, cmd)) return 2;
-    for (int i = 0; i < 8; i++) printf("%02x%s", cmd[i], i < 7 ? " " : "\n");
-    return 0;
+static void print_cmd(const UInt8 cmd[8]) { for (int i = 0; i < 8; i++) printf("%02x%s", cmd[i], i < 7 ? " " : "\n"); }
+
+/* `kiyoctl razer --bytes [--pro] <setting> <value>` prints the 8-byte command(s), one per line, and sends
+ * nothing (needs no camera). --pro: the Kiyo Pro's command set; without it, the Kiyo Pro Ultra's. */
+static int cmd_razer_bytes(int pro, const char *what, const char *v) {
+    UInt8 cmd[2][8];
+    if (!what) return 2;
+    if (!strcmp(what, "save-to-camera")) {
+        if (!pro) print_cmd(RAZER_SAVE_PREP);
+        print_cmd(RAZER_SAVE);
+        return 0;
+    }
+    int n = pro ? razer_pro_bytes(what, v, cmd) : razer_bytes(what, v, cmd[0]);
+    for (int i = 0; i < n; i++) print_cmd(cmd[i]);
+    return n ? 0 : 2;
 }
 
 static int cmd_razer(const Camera *cam, const char *what, const char *v) {
     const Model *m = model_of(cam);
     if (!m || !m->razer || cam->xu_id < 0) {
-        fprintf(stderr, "kiyoctl: %s has no Razer settings unit; only the Kiyo Pro Ultra (1532:0e08) has them\n", m ? m->name : cam->name);
+        fprintf(stderr, "kiyoctl: %s has no Razer settings unit; only the Kiyo Pro (1532:0e05) and Kiyo Pro Ultra (1532:0e08) have them\n", m ? m->name : cam->name);
         return 1;
     }
-    UInt8 cmd[8];
+    UInt8 cmd[2][8];
     if (what && !strcmp(what, "save-to-camera")) {
         if (!v || strcmp(v, "--yes")) { fprintf(stderr, "kiyoctl: save-to-camera stores the current settings in the camera's memory (not firmware); run it with --yes\n"); return 2; }
-        UInt8 a[8] = {0xC0, 0x09, 0x0A}, b[8] = {0xC0, 0x03, 0xA8};
-        if (!razer_send(cam, a) || !razer_send(cam, b)) { fprintf(stderr, "kiyoctl: the camera refused save-to-camera\n"); return 1; }
+        if ((m->razer == RAZER_ULTRA && !razer_send(cam, RAZER_SAVE_PREP)) || !razer_send(cam, RAZER_SAVE)) { fprintf(stderr, "kiyoctl: the camera refused save-to-camera\n"); return 1; }
         printf("settings saved in the camera\n");
         return 0;
     }
-    if (!what || !razer_bytes(what, v, cmd)) return 2;
-    if (!razer_send(cam, cmd)) { fprintf(stderr, "kiyoctl: the camera refused %s %s\n", what, v); return 1; }
+    if (!what) return 2;
+    int n = m->razer == RAZER_PRO ? razer_pro_bytes(what, v, cmd) : razer_bytes(what, v, cmd[0]);
+    if (!n) return 2;
+    for (int i = 0; i < n; i++)
+        if (!razer_send(cam, cmd[i])) { fprintf(stderr, "kiyoctl: the camera refused %s %s\n", what, v); return 1; }
+    if (m->razer == RAZER_PRO && !strcmp(what, "fov"))
+        for (int i = 0; i < 3; i++) if (!strcmp(v, PRO_FOV[i].name)) { printf("fov %s (about %d degrees, lens setting)\n", v, PRO_FOV[i].deg); return 0; }
     printf("%s %s\n", what, v);
     return 0;
 }
@@ -2017,11 +2079,14 @@ static void usage(void) {
         "  kiyoctl info                 model, USB speed, firmware, what this camera can do\n"
         "  kiyoctl models               the Razer models kiyoctl knows and what each can do\n"
         "  kiyoctl pantilt [p t|center] move the picture inside a zoomed-in view (arc seconds)\n"
-        "  kiyoctl fov [wide|medium|narrow]  field of view: zoom 100, 140 or 200, with degrees\n"
+        "  kiyoctl fov [wide|medium|narrow]  field of view: zoom 100, 140 or 200, with degrees; on a Kiyo Pro\n"
+        "                               the lens itself: 103, 90 or 80 degrees\n"
         "  kiyoctl zoom-preset <1-5> [save]  save or recall zoom + pan/tilt (in the profile); also: list\n"
-        "  kiyoctl razer <setting> <v>  Kiyo Pro Ultra only: mirror, denoise-3d, denoise-2d, metering,\n"
-        "                               ev, iso, shutter, face-focus, tracking, lens-correction,\n"
-        "                               save-to-camera --yes (settings memory, never firmware)\n"
+        "  kiyoctl razer <setting> <v>  Kiyo Pro: fov wide|medium|narrow, hdr on|off, hdr-mode dark|bright,\n"
+        "                               af responsive|passive. Kiyo Pro Ultra: mirror, denoise-3d, denoise-2d,\n"
+        "                               metering, ev, iso, shutter, face-focus, tracking, lens-correction.\n"
+        "                               Both: save-to-camera --yes (settings memory, never firmware)\n"
+        "                               --bytes [--pro] <setting> <v>: print the command, send nothing\n"
         "  kiyoctl autoexpose [--wait ms]  one-shot exposure: meter once, then hold it (no pumping)\n"
         "  kiyoctl autowb [--wait ms]   one-shot white balance: meter once, then hold the colour\n"
         "  kiyoctl preset screen        filming a monitor: short manual exposure, no glow\n"
@@ -2058,8 +2123,10 @@ int main(int argc, char **argv) {
     if (!strcmp(cmd, "verify")) return cmd_verify(argc - a, argv + a);
 
     if (!strcmp(cmd, "models")) return cmd_models();
-    if (!strcmp(cmd, "razer") && a < argc && !strcmp(argv[a], "--bytes"))
-        return cmd_razer_bytes(a + 1 < argc ? argv[a + 1] : NULL, a + 2 < argc ? argv[a + 2] : NULL);
+    if (!strcmp(cmd, "razer") && a < argc && !strcmp(argv[a], "--bytes")) {
+        int pro = a + 1 < argc && !strcmp(argv[a + 1], "--pro"), b = a + 1 + pro;
+        return cmd_razer_bytes(pro, b < argc ? argv[b] : NULL, b + 1 < argc ? argv[b + 1] : NULL);
+    }
 
     Camera cams[16];
     int n = find_cameras(cams, 16);

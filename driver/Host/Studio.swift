@@ -21,6 +21,7 @@ final class StudioModel: ObservableObject {
     @Published var hwDevice = Kiyoctl.device    // which camera the hardware controls drive ("" = kiyoctl's pick)
     @Published var backupList: [Profiles.Backup] = []
     @Published var usb = ""                     // "USB 2 (480 Mb/s)" from kiyoctl info
+    @Published var usbSlow = false              // a USB 3 camera linked at USB 2 (kiyoctl info "usbslow")
     @Published var caps: [CamCap] = []          // what the real camera can do (0.4 scan)
     @Published var capsCamera = ""
     @Published var firmware = "n/a"
@@ -131,10 +132,12 @@ final class StudioModel: ObservableObject {
     func refreshHardware() {
         work.async {
             let r = Kiyoctl.show(), cams = Kiyoctl.cameras(), sc = Caps.scan()
-            let usb = Kiyoctl.run(["info"]).out.split(separator: "\n")
-                .first { $0.hasPrefix("usb") }.map { $0.dropFirst(3).trimmingCharacters(in: .whitespaces) } ?? ""
+            let info = Kiyoctl.run(["info"]).out.split(separator: "\n")
+            let usb = info.first { $0.hasPrefix("usb ") }.map { $0.dropFirst(3).trimmingCharacters(in: .whitespaces) } ?? ""
+            // Only a USB 3 camera on a slower link is worth a warning (kiyoctl 0.4+: "usbslow yes").
+            let slow = info.contains { $0.hasPrefix("usbslow") && $0.contains("yes") }
             DispatchQueue.main.async {
-                self.cameras = cams; self.usb = usb
+                self.cameras = cams; self.usb = usb; self.usbSlow = slow
                 self.caps = sc.caps; self.capsCamera = sc.camera
                 if let r { self.hw = r.controls; self.hwCamera = r.camera } else { self.hw = [:] }
             }
@@ -447,8 +450,16 @@ struct StudioView: View {
 
     var topBar: some View {
         HStack(spacing: 14) {
-            Image(systemName: "camera.aperture").font(.system(size: 18, weight: .bold)).foregroundStyle(Theme.neon)
-                .shadow(color: Theme.neon.opacity(0.6), radius: 6)
+            Group {
+                if let u = Bundle.main.url(forResource: "Logo", withExtension: "png"), let img = NSImage(contentsOf: u) {
+                    Image(nsImage: img).resizable().interpolation(.high)
+                } else {
+                    Image(systemName: "camera.aperture").resizable().foregroundStyle(Theme.neon)
+                }
+            }
+            .frame(width: 24, height: 24)
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .shadow(color: Theme.neon.opacity(0.6), radius: 6)
             Text("KIYO STUDIO").font(.system(size: 14, weight: .black)).tracking(3).foregroundStyle(Theme.text)
             statusPill(m.extStatus.uppercased(), active: m.extReady)
             Spacer()
@@ -496,7 +507,7 @@ struct StudioView: View {
                     Spacer()
                     if preview.running, !preview.resolution.isEmpty { hudLabel(preview.resolution) }
                     if let fps = m.live["fps"] as? Double { hudLabel(String(format: "%.0f FPS", fps)) }
-                    if m.usb.hasPrefix("USB 2") { hudLabel("USB 2: USE A USB 3 PORT FOR 60 FPS").help("Plugged in at \(m.usb). A USB 3 port gives the camera room for full speed.") }
+                    if m.usbSlow { hudLabel("USB 2 LINK: USE A USB 3 PORT FOR 60 FPS").help("Plugged in at \(m.usb). A USB 3 port gives the camera room for full speed.") }
                     if let faces = m.live["faces"] as? Int { hudLabel("\(faces) FACE\(faces == 1 ? "" : "S")") }
                     if let g = m.live["gesture"] as? String, !g.isEmpty { effectChip("GESTURE: \(g.uppercased())") }
                     if (m.live["crying"] as? Bool) == true { effectChip("POUT 😢") }
@@ -625,8 +636,8 @@ struct StudioView: View {
         Binding(get: { sub[tab] ?? first }, set: { sub[tab] = $0 })
     }
 
-    // CAMERA: the camera itself. One screen: camera list (feed, controls, device info) with TEST and COMPARE under it; capabilities.
-    static let cameraSubs = ["CAMERAS", "CAPABILITIES"]
+    // CAMERA: the camera itself. One screen: camera list (feed, controls, device info) with TEST and COMPARE under it; capabilities; stealth.
+    static let cameraSubs = ["CAMERAS", "CAPABILITIES", "STEALTH"]
     @ViewBuilder var cameraTab: some View {
         let s = subBinding("CAMERA", "CAMERAS")
         ArrangeableSubTabBar(layout: layout, tab: "CAMERA", defaults: Self.cameraSubs, selection: s)
@@ -653,12 +664,13 @@ struct StudioView: View {
                 }
                 let missing = m.caps.filter { !$0.present }.map(\.name)
                 if !missing.isEmpty {
-                    Text("Unavailable on this camera: " + missing.joined(separator: ", ") + ". Ring light: on/off in EFFECTS > FLASH, level on its dial.")
+                    Text("Unavailable on this camera: " + missing.joined(separator: ", ") + ". Ring light: on/off and level on its dial.")
                         .font(.system(size: 10)).foregroundStyle(Theme.secondary)
                 }
                 if m.caps.isEmpty { Text("Plug in the camera to scan it.").font(.system(size: 10)).foregroundStyle(Theme.secondary) }
             }
         }
+        case "STEALTH": StealthPanel(m: m)
         default: SourcePanel(m: m, section: "ALL")  // camera list, TEST and COMPARE on one screen
         }
     }
@@ -771,15 +783,10 @@ struct StudioView: View {
             }
         }
         default:
-            SectionHeader(title: "Flash", trailing: m.flashOn ? "ON" : "OFF")
+            SectionHeader(title: "Ring light", trailing: "DIAL")
             Card {
-                VStack(alignment: .leading, spacing: 8) {
-                    ToggleRow(title: "Ring light", isOn: Binding(get: { m.flashOn }, set: { want in
-                        if want != m.flashOn { Controller.shared?.togglePrivacy(via: "flash") }
-                    }))
-                    Text("The ring lights whenever the Razer Kiyo films, and Kiyo Pro films with it while any app (this preview too) watches. OFF closes the Razer Kiyo: the ring goes dark and apps see Camera off. Turn the dial on the ring to set its level; the camera takes no level over USB.")
-                        .font(.system(size: 10)).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
-                }
+                Text("Turn the dial on the ring to set its level; click it fully back to switch the ring off. The camera has no USB control for the ring, so the app never turns the camera off to dim it. Camera on/off stays its own switch.")
+                    .font(.system(size: 10)).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
             }
             SectionHeader(title: m.hwCamera, trailing: "FW \(m.firmware)")
         if m.hw.isEmpty {

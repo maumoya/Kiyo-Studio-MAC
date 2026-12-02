@@ -6,6 +6,8 @@
 - CHECK: one missed face frame no longer blanks the score (only a gap over 2 s does). The bench also writes frames with a face, mean brightness, frame size and device format.
 - CAMERA › CAMERAS: TEST and COMPARE now sit under the camera list on one screen (sub-tabs 4 → 2: CAMERAS, CAPABILITIES).
 - CHECK bench: a missing camera or one sending no frames now writes an error at once (was: hung, or 0 fps with no error).
+- Kiyo Pro (1532:0e05) lens settings through the Razer extension unit: `kiyoctl razer fov wide|medium|narrow` (103/90/80 degrees; `kiyoctl fov` uses the lens on a Kiyo Pro), `hdr on|off`, `hdr-mode dark|bright`, `af responsive|passive`, `save-to-camera --yes`. Works while other apps film. `--bytes --pro` prints the commands without a camera. Kiyo Studio: KIYO PRO LENS card on CAMERA > CAMERAS. Unmeasured on a Kiyo Pro yet.
+- Camera build 26: hand pose (gestures) runs at full rate only while a hand was seen in the last 1.5 s; otherwise a scan 4 times a second. Bench, 1080p at 30 fps with face landmarks: hand runs 14.4/s -> 3.7/s, CPU 7.25% -> 5.8% of one core.
 - LOOK AGE (STYLE skin metrics): new estimate from Apple Vision's image feature print of a level face crop plus a small linear read-out fitted on FairFace (CC BY 4.0). Held-out error: 13.7 → 7.5 years MAE (10,801 faces). OS frameworks only, no model file; frames stay in memory. Bench: `extras/age-bench`.
 - Kiyo Studio checks GitHub once a day for a newer release and shows a banner (GET IT / LATER). Off switch on the APP tab: "Check for updates daily".
 - `scripts/install.sh`: one-line install or update of kiyoctl. It checks the zip's SHA-256 against the release's signed SLSA provenance before it builds; `--check` only reports.
