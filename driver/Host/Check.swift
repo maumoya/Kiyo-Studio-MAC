@@ -96,6 +96,7 @@ final class CallCheck: NSObject, ObservableObject, SCStreamOutput, SCStreamDeleg
     /// so the check taps that session with an extra output instead.
     weak var shared: AVCaptureSession?
     private var tap: AVCaptureVideoDataOutput?
+    private var pausedShared = false
     var tapped: Bool { tap != nil }
 
     func startCamera(_ name: String) {
@@ -114,6 +115,8 @@ final class CallCheck: NSObject, ObservableObject, SCStreamOutput, SCStreamDeleg
         guard let dev = devs.first(where: { $0.localizedName == name }), let input = try? AVCaptureDeviceInput(device: dev) else {
             error = "No camera named \(name)"; return
         }
+        // Only one running session per process gets frames: pause the Kiyo Pro preview while another camera is tested.
+        if let ps = shared, ps.isRunning { pausedShared = true; ps.stopRunning() }
         let s = AVCaptureSession()
         s.sessionPreset = .hd1280x720
         if s.canAddInput(input) { s.addInput(input) }
@@ -139,6 +142,7 @@ final class CallCheck: NSObject, ObservableObject, SCStreamOutput, SCStreamDeleg
         timer?.invalidate(); timer = nil
         stream?.stopCapture { _ in }; stream = nil
         if let s = session { q.async { s.stopRunning() } }; session = nil
+        if pausedShared, let ps = shared { pausedShared = false; q.async { ps.startRunning() } }
         if let t = tap, let ps = shared { ps.beginConfiguration(); ps.removeOutput(t); ps.commitConfiguration() }; tap = nil
         running = false
     }
