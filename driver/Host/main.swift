@@ -99,6 +99,56 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate, OSSyste
 
     @objc func privacyClicked() { togglePrivacy(via: "menu") }
 
+    // MARK: kiyostudio:// links and Shortcuts
+    // kiyostudio://camera/off|on|toggle, profile/<name>, mirror/on|off|toggle, blur/on|off|toggle, open.
+    // Any app or web page can open a link, so turning the camera ON always asks first; OFF never does.
+    func application(_ app: NSApplication, open urls: [URL]) {
+        for u in urls { _ = handle(url: u) }
+    }
+
+    @discardableResult
+    func handle(url: URL) -> String {
+        guard url.scheme == "kiyostudio", model != nil else { return "not a kiyostudio link" }
+        let parts = ([url.host ?? ""] + url.pathComponents.filter { $0 != "/" }).map { $0.removingPercentEncoding ?? $0 }
+        let what = parts.first?.lowercased() ?? "", arg = parts.count > 1 ? parts[1] : ""
+        func flag(_ cur: Bool) -> Bool? { arg == "on" ? true : arg == "off" ? false : arg == "toggle" ? !cur : nil }
+        switch what {
+        case "camera":
+            let off = FXLink.read("kpv ") == "on"
+            guard let wantOn = flag(off) else { return "camera needs on, off or toggle" }
+            return setCamera(on: wantOn, via: "url")
+        case "profile":
+            guard model.profiles.contains(arg) else { return "no profile named \(arg)" }
+            model.switchProfile(arg); return "profile \(arg)"
+        case "mirror":
+            guard let v = flag(model.fx.mirror) else { return "mirror needs on, off or toggle" }
+            model.fx.mirror = v; return "mirror \(v ? "on" : "off")"
+        case "blur":
+            guard let v = flag(model.fx.bg == "blur") else { return "blur needs on, off or toggle" }
+            model.fx.bg = v ? "blur" : "none"; return "blur \(v ? "on" : "off")"
+        case "open", "":
+            showWindow(); return "opened"
+        default:
+            return "unknown link \(what)"
+        }
+    }
+
+    /// Camera off is always allowed. Camera on from a link or Shortcut asks the person first.
+    func setCamera(on: Bool, via: String) -> String {
+        let isOff = FXLink.read("kpv ") == "on"
+        if on != isOff { return on ? "camera already on" : "camera already off" }
+        if on {
+            NSApp.activate(ignoringOtherApps: true)
+            let a = NSAlert()
+            a.messageText = "Turn the camera back on?"
+            a.informativeText = "A link or Shortcut (\(via)) asked Kiyo Studio to turn the real camera on."
+            a.addButton(withTitle: "Turn on"); a.addButton(withTitle: "Keep off")
+            guard a.runModal() == .alertFirstButtonReturn else { return "kept off" }
+        }
+        togglePrivacy(via: via)
+        return on ? "camera on" : "camera off"
+    }
+
     func togglePrivacy(via: String) {
         DispatchQueue.global(qos: .userInitiated).async {
             let before = FXLink.read("kpv ")

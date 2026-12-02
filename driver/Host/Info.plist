@@ -26,6 +26,15 @@
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Kiyo Studio shows the live Kiyo Pro picture on screen. Frames are never recorded or sent anywhere.</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>io.github.kiyoctl.KiyoDriver.url</string>
+			<key>CFBundleURLSchemes</key>
+			<array><string>kiyostudio</string></array>
+		</dict>
+	</array>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSPrincipalClass</key>
