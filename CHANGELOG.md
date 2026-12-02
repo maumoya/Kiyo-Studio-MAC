@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Camera build 22: hand pose (gestures) runs at full rate only while a hand was seen in the last 1.5 s; otherwise a scan 4 times a second. Bench, 1080p at 30 fps with face landmarks: hand runs 14.4/s -> 3.7/s, CPU 7.25% -> 5.8% of one core.
 - Kiyo Studio checks GitHub once a day for a newer release and shows a banner (GET IT / LATER). Off switch on the APP tab: "Check for updates daily".
 - `scripts/install.sh`: one-line install or update of kiyoctl. It checks the zip's SHA-256 against the release's signed SLSA provenance before it builds; `--check` only reports.
 - docs/PARITY-kiyo-control.md: option-by-option gap table against f0ns/kiyo-control.

@@ -72,6 +72,10 @@ final class FXEngine {
         let r = VNDetectHumanHandPoseRequest(); r.maximumHandCount = 2; return r
     }()
     private var visionFrames = 0
+    // Hand pose is the costliest request. Full rate (every 2nd frame) only while a hand was seen
+    // in the last 1.5 s; otherwise a quick scan 4 times a second to notice a hand coming in.
+    private var lastHandSeen = Date.distantPast
+    private var lastHandScan = Date.distantPast
     private var imageHeight: CGFloat = 1080
     private var streak: [String: Int] = [:]
     private var cooldown: [String: Date] = [:]
@@ -201,7 +205,10 @@ final class FXEngine {
             var reqs: [VNRequest] = []
             if wantMask { reqs.append(segReq) }
             if wantFace { reqs.append(faceReq) }
-            let doHands = wantHands && visionFrames % 2 == 0
+            let now = Date()
+            let handsRecent = now.timeIntervalSince(lastHandSeen) < 1.5
+            let doHands = wantHands && (handsRecent ? visionFrames % 2 == 0 : now.timeIntervalSince(lastHandScan) >= 0.25)
+            if doHands { lastHandScan = now }
             if doHands { reqs.append(handReq) }
             guard !reqs.isEmpty else { return }
             let h = VNImageRequestHandler(cvPixelBuffer: pb, orientation: .up, options: [:])
@@ -233,6 +240,7 @@ final class FXEngine {
             var gestureName: String?
             if doHands {
                 let hands = (handReq.results ?? []).compactMap { Hand($0, size: size) }
+                if !hands.isEmpty { lastHandSeen = now }
                 imageHeight = size.height
                 for (g, at) in gestures(hands, s, faceTop: newFaces.first?.box.maxY) {
                     gestureName = g
