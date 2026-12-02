@@ -281,3 +281,120 @@ extension View {
         if enabled { self.onDrag(provider) } else { self }
     }
 }
+
+// MARK: - Arrangeable sub-tab bar (the areas inside a tab)
+
+/// Drop-in for SubTabBar: same chips/arrows/dots when idle, but order and names come from the
+/// layout model. While ARRANGE is on, drag chips to reorder, rename them inline, and right-click to
+/// pin an area to the screen. `selection` carries the stable area **id**, so the content switch below
+/// keeps working after a rename.
+struct ArrangeableSubTabBar: View {
+    @ObservedObject var layout: LayoutModel
+    let tab: String            // parent tab id (e.g. "CAMERA")
+    let defaults: [String]     // this build's default area ids, in shipped order
+    @Binding var selection: String
+    @State private var dragging: String?
+
+    private var items: [String] { layout.orderedSubs(tab, defaults: defaults) }
+
+    private func step(_ d: Int) {
+        let it = items
+        guard let i = it.firstIndex(of: selection) ?? it.indices.first else { return }
+        selection = it[(i + d + it.count) % it.count]
+    }
+
+    private func arrow(_ name: String, _ d: Int) -> some View {
+        Button { step(d) } label: {
+            Image(systemName: name).font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.secondary)
+                .frame(width: 18, height: 26).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+
+    var body: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 4) {
+                if !layout.editing { arrow("chevron.left", -1).keyboardShortcut(.leftArrow, modifiers: [.command]) }
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(items, id: \.self) { id in
+                                chip(id)
+                                    .id(id)
+                                    .onDrag(if: layout.editing) { dragging = id; return NSItemProvider(object: id as NSString) }
+                                    .onDrop(of: [.text], delegate: SubDrop(tab: tab, target: id, defaults: defaults,
+                                                                           dragging: $dragging, layout: layout, enabled: layout.editing))
+                            }
+                        }.padding(.vertical, 2)
+                    }
+                    .onChange(of: selection) { s in withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(s, anchor: .center) } }
+                }
+                if !layout.editing { arrow("chevron.right", 1).keyboardShortcut(.rightArrow, modifiers: [.command]) }
+            }
+            if !layout.editing {
+                HStack(spacing: 4) {
+                    ForEach(items, id: \.self) { id in
+                        Rectangle().fill(selection == id ? Theme.neon : Theme.border).frame(width: 5, height: 5)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func chip(_ id: String) -> some View {
+        let on = selection == id
+        Button { if !layout.editing { selection = id } } label: {
+            HStack(spacing: 4) {
+                if layout.editing {
+                    Image(systemName: "line.3.horizontal").font(.system(size: 8)).foregroundStyle(Theme.secondary)
+                    TextField("", text: nameBinding(id))
+                        .textFieldStyle(.plain).multilineTextAlignment(.center)
+                        .font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.text)
+                        .frame(minWidth: 52)
+                } else {
+                    Text(layout.subDisplayName(tab, id)).font(.system(size: 10, weight: .bold)).tracking(1)
+                        .lineLimit(1).fixedSize()
+                }
+            }
+            .padding(.horizontal, 10).padding(.vertical, 7)
+            .frame(minWidth: 62)
+            .foregroundStyle(on && !layout.editing ? Theme.neon : Theme.secondary)
+            .background(AngularShape(cut: 5).fill(Theme.raised))
+            .overlay(AngularShape(cut: 5).stroke(on && !layout.editing ? Theme.neon : (layout.editing ? Theme.neon.opacity(0.4) : Theme.border),
+                                                 lineWidth: on && !layout.editing ? 1.5 : 1))
+            .shadow(color: on && !layout.editing ? Theme.neon.opacity(0.25) : .clear, radius: 6)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .opacity(dragging == id ? 0.4 : 1)
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .contextMenu {
+            let pid = "sub:\(tab):\(id)"
+            Button(layout.isPinned(pid) ? "Unpin from screen" : "Pin to screen") {
+                if !layout.togglePin(Pin(id: pid, label: layout.subDisplayName(tab, id), icon: "rectangle.grid.1x2")) {
+                    NSSound.beep()
+                }
+            }
+        }
+    }
+
+    private func nameBinding(_ id: String) -> Binding<String> {
+        Binding(get: { layout.subDisplayName(tab, id) }, set: { layout.renameSub(tab, id, to: $0) })
+    }
+}
+
+/// Live reorder while dragging an area chip over another.
+private struct SubDrop: DropDelegate {
+    let tab: String
+    let target: String
+    let defaults: [String]
+    @Binding var dragging: String?
+    let layout: LayoutModel
+    let enabled: Bool
+
+    func dropEntered(info: DropInfo) {
+        guard enabled, let d = dragging, d != target else { return }
+        withAnimation(.easeInOut(duration: 0.15)) { layout.moveSub(tab, d, before: target, defaults: defaults) }
+    }
+    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
+    func performDrop(info: DropInfo) -> Bool { dragging = nil; return true }
+}

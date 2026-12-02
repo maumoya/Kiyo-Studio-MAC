@@ -534,8 +534,27 @@ struct StudioView: View {
     // MARK: pinned features (right-click "Pin to screen" → quick-access strip)
 
     /// Is this pinned feature currently on / selected?
+    /// Split a "sub:<tab>:<area>" pin id into (tab, area). Tab and area ids carry no colon.
+    private func subParts(_ id: String) -> (String, String)? {
+        guard id.hasPrefix("sub:") else { return nil }
+        let p = id.dropFirst(4).split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+        guard p.count == 2 else { return nil }
+        return (String(p[0]), String(p[1]))
+    }
+
+    /// The area id shown for a tab when nothing is picked yet (its first default area).
+    private func firstSub(_ tab: String) -> String {
+        switch tab {
+        case "CAMERA": return Self.cameraSubs.first ?? ""
+        case "EFFECTS": return Self.effectsSubs.first ?? ""
+        case "STYLE": return Self.styleSubs.first ?? ""
+        default: return ""
+        }
+    }
+
     func pinOn(_ pin: Pin) -> Bool {
         if pin.id.hasPrefix("tab:") { return m.tab == String(pin.id.dropFirst(4)) }
+        if let (tab, area) = subParts(pin.id) { return m.tab == tab && (sub[tab] ?? firstSub(tab)) == area }
         switch pin.id {
         case "sw:MIRROR": return m.fx.mirror
         case "sw:EYE CONTACT": return m.fx.eyes
@@ -548,6 +567,7 @@ struct StudioView: View {
     /// Run a pinned feature: jump to its tab, or flip its switch.
     func pinActivate(_ pin: Pin) {
         if pin.id.hasPrefix("tab:") { m.tab = String(pin.id.dropFirst(4)); return }
+        if let (tab, area) = subParts(pin.id) { m.tab = tab; sub[tab] = area; return }
         switch pin.id {
         case "sw:MIRROR": m.fx.mirror.toggle()
         case "sw:EYE CONTACT": m.fx.eyes.toggle()
@@ -609,7 +629,7 @@ struct StudioView: View {
     static let cameraSubs = ["CAMERAS", "CAPABILITIES", "TEST", "COMPARE"]
     @ViewBuilder var cameraTab: some View {
         let s = subBinding("CAMERA", "CAMERAS")
-        SubTabBar(items: Self.cameraSubs, selection: s)
+        ArrangeableSubTabBar(layout: layout, tab: "CAMERA", defaults: Self.cameraSubs, selection: s)
         switch s.wrappedValue {
         case "CAPABILITIES":
         SectionHeader(title: "Capabilities", trailing: m.capsCamera)
@@ -649,7 +669,7 @@ struct StudioView: View {
     static let effectsSubs = ["RAZER KIYO", "PRESETS", "SCREEN"]
     @ViewBuilder var effectsTab: some View {
         let s = subBinding("EFFECTS", "RAZER KIYO")
-        SubTabBar(items: Self.effectsSubs, selection: s)
+        ArrangeableSubTabBar(layout: layout, tab: "EFFECTS", defaults: Self.effectsSubs, selection: s)
         switch s.wrappedValue {
         case "PRESETS":
             if m.hw.isEmpty { Card { Text("Plug in a Razer Kiyo to use zoom and focus presets.").font(.system(size: 11)).foregroundStyle(Theme.secondary) } }
@@ -807,7 +827,7 @@ struct StudioView: View {
     @ViewBuilder var styleTab: some View {
         let s = subBinding("STYLE", "MASKS")
         Card { ToggleRow(title: "Detection", subtitle: "Shows the face box and gesture name on the picture", isOn: $m.fx.debug) }
-        SubTabBar(items: Self.styleSubs, selection: s)
+        ArrangeableSubTabBar(layout: layout, tab: "STYLE", defaults: Self.styleSubs, selection: s)
         switch s.wrappedValue {
         case "FRAMES": framesSection
         case "GESTURES":
