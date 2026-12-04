@@ -35,6 +35,9 @@ final class CallCheck: NSObject, ObservableObject, SCStreamOutput, SCStreamDeleg
     private var stream: SCStream?
     private var session: AVCaptureSession?
     private var lastT = 0.0, frames = 0, analysed = 0
+    /// Bench diagnostics (numbers only): frame size and format, mean brightness, frames with a face.
+    private(set) var diag = (w: 0, h: 0, format: "", luma: 0.0, lumaN: 0, analysed: 0, withFace: 0)
+    private var rawRetry: DispatchWorkItem?
     private var meter = ProcessCPU()
     private var timer: Timer?
     private var all: [SCWindow] = []
@@ -96,7 +99,9 @@ final class CallCheck: NSObject, ObservableObject, SCStreamOutput, SCStreamDeleg
     /// so the check taps that session with an extra output instead.
     weak var shared: AVCaptureSession?
     private var tap: AVCaptureVideoDataOutput?
+    private var pausedShared = false
     var tapped: Bool { tap != nil }
+    var benchDiag: (w: Int, h: Int, format: String, luma: Double, lumaN: Int, analysed: Int, withFace: Int) { q.sync { diag } }
 
     func startCamera(_ name: String) {
         stop()
@@ -114,8 +119,26 @@ final class CallCheck: NSObject, ObservableObject, SCStreamOutput, SCStreamDeleg
         guard let dev = devs.first(where: { $0.localizedName == name }), let input = try? AVCaptureDeviceInput(device: dev) else {
             error = "No camera named \(name)"; return
         }
+        // Only one running session per process gets frames: pause the Kiyo Pro preview while another camera is tested.
+        if let ps = shared, ps.isRunning { pausedShared = true; ps.stopRunning() }
+        began("Camera: \(name)")
+        open(dev, input, raw: CameraTester.needsRaw.contains(dev.uniqueID))
+        // Some USB2 webcams (the ASUS) send only damaged MJPEG at 720p, which macOS drops: retry raw (YUY2) once.
+        let retry = DispatchWorkItem { [weak self] in
+            guard let self, self.running, self.session != nil, dev.rawFormat != nil,
+                  !CameraTester.needsRaw.contains(dev.uniqueID), self.q.sync(execute: { self.diag.w == 0 }) else { return }
+            CameraTester.needsRaw.insert(dev.uniqueID)
+            if let old = self.session { self.q.async { old.stopRunning() } }
+            guard let again = try? AVCaptureDeviceInput(device: dev) else { return }
+            self.open(dev, again, raw: true)
+        }
+        rawRetry = retry
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5, execute: retry)
+    }
+
+    private func open(_ dev: AVCaptureDevice, _ input: AVCaptureDeviceInput, raw: Bool) {
         let s = AVCaptureSession()
-        s.sessionPreset = .hd1280x720
+        s.sessionPreset = s.canSetSessionPreset(.hd1280x720) ? .hd1280x720 : .high
         if s.canAddInput(input) { s.addInput(input) }
         let out = AVCaptureVideoDataOutput()
         out.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
@@ -123,13 +146,19 @@ final class CallCheck: NSObject, ObservableObject, SCStreamOutput, SCStreamDeleg
         out.setSampleBufferDelegate(self, queue: q)
         if s.canAddOutput(out) { s.addOutput(out) }
         session = s
-        q.async { s.startRunning() }
-        began("Camera: \(name)")
+        let f = raw ? dev.rawFormat : nil
+        q.async {
+            // The format only holds if the device stays locked until startRunning (see lockFormat).
+            let locked = f.map { dev.lockFormat($0) } ?? false
+            s.startRunning()
+            if locked { dev.unlockForConfiguration() }
+            self.diag.format = CamList.fourCC(CMFormatDescriptionGetMediaSubType(dev.activeFormat.formatDescription))
+        }
     }
 
     private func began(_ name: String) {
         error = ""; source = name; running = true; result = CheckResult(); fps = 0
-        q.async { self.analyzer.reset(); self.frames = 0; self.analysed = 0; self.lastT = 0 }
+        q.async { self.analyzer.reset(); self.frames = 0; self.analysed = 0; self.lastT = 0; self.diag = (0, 0, "", 0, 0, 0, 0) }
         meter = ProcessCPU()
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
@@ -137,8 +166,10 @@ final class CallCheck: NSObject, ObservableObject, SCStreamOutput, SCStreamDeleg
 
     func stop() {
         timer?.invalidate(); timer = nil
+        rawRetry?.cancel(); rawRetry = nil
         stream?.stopCapture { _ in }; stream = nil
         if let s = session { q.async { s.stopRunning() } }; session = nil
+        if pausedShared, let ps = shared { pausedShared = false; q.async { ps.startRunning() } }
         if let t = tap, let ps = shared { ps.beginConfiguration(); ps.removeOutput(t); ps.commitConfiguration() }; tap = nil
         running = false
     }
@@ -159,8 +190,28 @@ final class CallCheck: NSObject, ObservableObject, SCStreamOutput, SCStreamDeleg
         frames += 1
         guard analyze, t - lastT >= 1 / 15.5 else { return }    // 15 fps is enough for pulse and blinks
         lastT = t
-        analyzer.process(pb, time: t)
+        let r = analyzer.process(pb, time: t)
         analysed += 1
+        diag.analysed += 1
+        if r.faces > 0 { diag.withFace += 1 }
+        if diag.analysed % 15 == 1 { sampleLuma(pb) }
+    }
+
+    /// Mean brightness 0…255 of a sparse grid of BGRA pixels: tells a dark or covered lens from an empty room.
+    private func sampleLuma(_ pb: CVPixelBuffer) {
+        diag.w = CVPixelBufferGetWidth(pb); diag.h = CVPixelBufferGetHeight(pb)
+        guard CVPixelBufferGetPixelFormatType(pb) == kCVPixelFormatType_32BGRA else { return }
+        CVPixelBufferLockBaseAddress(pb, .readOnly); defer { CVPixelBufferUnlockBaseAddress(pb, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(pb)?.assumingMemoryBound(to: UInt8.self) else { return }
+        let row = CVPixelBufferGetBytesPerRow(pb)
+        var sum = 0.0, n = 0
+        for y in stride(from: 0, to: diag.h, by: 16) {
+            for x in stride(from: 0, to: diag.w, by: 16) {
+                let p = base + y * row + x * 4
+                sum += 0.114 * Double(p[0]) + 0.587 * Double(p[1]) + 0.299 * Double(p[2]); n += 1
+            }
+        }
+        if n > 0 { diag.luma = (diag.luma * Double(diag.lumaN) + sum / Double(n)) / Double(diag.lumaN + 1); diag.lumaN += 1 }
     }
 
     func stream(_ s: SCStream, didOutputSampleBuffer sb: CMSampleBuffer, of type: SCStreamOutputType) {
@@ -176,6 +227,7 @@ final class CallCheck: NSObject, ObservableObject, SCStreamOutput, SCStreamDeleg
 
     func captureOutput(_ o: AVCaptureOutput, didOutput sb: CMSampleBuffer, from c: AVCaptureConnection) {
         guard let pb = CMSampleBufferGetImageBuffer(sb) else { return }
+        if diag.w == 0 { diag.w = CVPixelBufferGetWidth(pb); diag.h = CVPixelBufferGetHeight(pb) }
         handle(pb, CMSampleBufferGetPresentationTimeStamp(sb).seconds)
     }
 }
@@ -203,23 +255,32 @@ enum CheckBench {
         var trace: [Double] = [], fpsT: [Double] = [], cpuT: [Double] = []
         var n = 0
         Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { t in
-            guard c.running || waited >= 15 else { return }
+            let failed = !c.error.isEmpty                      // e.g. no such camera: write the error now, don't hang
+            guard c.running || waited >= 15 || failed else { return }
             n += 1
-            guard n > 7 else { return }                        // 7 s warm-up after the camera starts, not measured
+            guard failed || n > 7 else { return }              // 7 s warm-up after the camera starts, not measured
             fpsT.append(c.fps); cpuT.append(c.cpu)
             if let s = c.result.score { trace.append(s) }
-            guard Double(n - 7) >= secs else { return }
+            guard failed || Double(n - 7) >= secs else { return }
+            if !failed && fpsT.allSatisfy({ $0 == 0 }) {
+                c.error = "No frames from \(cam): is it plugged in and not held by another app?"
+            }
             t.invalidate(); c.stop()
             m.fx.character = saved
             func avg(_ a: [Double]) -> Double { a.isEmpty ? 0 : (a.reduce(0, +) / Double(a.count) * 10).rounded() / 10 }
             let tail = trace.suffix(max(1, trace.count / 2)).sorted()
             var o: [String: Any] = ["camera": cam, "analyze": on, "character": ch, "seconds": Int(secs),
                                     "cpu_pct_app": avg(cpuT), "fps": avg(fpsT),
-                                    "source": c.source, "error": c.error, "tapped_preview": c.tapped]
+                                    "source": c.source, "error": c.error, "tapped_preview": c.tapped,
+                                    "frame": "\(c.benchDiag.w)x\(c.benchDiag.h)", "device_format": c.benchDiag.format]
             if on {
                 o["score_final"] = c.result.score.map { ($0 * 10).rounded() / 10 } ?? NSNull()
                 o["score_median_2nd_half"] = tail.isEmpty ? NSNull() : (tail[tail.count / 2] * 10).rounded() / 10
                 o["faces"] = c.result.faces
+                let d = c.benchDiag
+                o["frames_analysed"] = d.analysed
+                o["frames_with_face"] = d.withFace
+                o["mean_luma"] = (d.luma * 10).rounded() / 10
                 o["face_width_pct"] = (c.result.faceWidth * 1000).rounded() / 10
                 o["signals"] = c.result.signals.map { "\($0.id)=\($0.ready ? String(format: "%.2f", $0.suspicion) : "n/a") | \($0.detail)" }
             }

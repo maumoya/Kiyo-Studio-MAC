@@ -230,7 +230,10 @@ final class CheckAnalyzer {
         let faces = request.results ?? []
         result.faces = faces.count
         guard let face = faces.max(by: { $0.boundingBox.width < $1.boundingBox.width }),
-              let lm = face.landmarks else { result.score = nil; return result }
+              let lm = face.landmarks else {
+            if time - lastFace > 2 { result.score = nil }   // a missed frame or two keeps the score; a real gap clears it
+            return result
+        }
         result.faceWidth = Double(face.boundingBox.width)
         if time - lastFace > 2 { init_(); result.faces = faces.count }   // a new person or a gap: start over
         if firstFace == 0 { firstFace = time }
