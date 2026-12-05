@@ -236,10 +236,10 @@ final class CallCheck: NSObject, ObservableObject, SCStreamOutput, SCStreamDeleg
 /// KIYO_CHECK_BENCH="camera,seconds,on|off,character,/path/out.json" runs the analyzer on a camera inside the app
 /// (which already has camera access), writes score, CPU % and fps as JSON, then quits.
 enum CheckBench {
-    static func runIfAsked(_ m: StudioModel) {
-        guard let spec = ProcessInfo.processInfo.environment["KIYO_CHECK_BENCH"] else { return }
+    @discardableResult static func runIfAsked(_ m: StudioModel) -> Bool {
+        guard let spec = ProcessInfo.processInfo.environment["KIYO_CHECK_BENCH"] else { return false }
         let p = spec.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
-        guard p.count >= 5 else { return }
+        guard p.count >= 5 else { return false }
         let cam = p[0], secs = Double(p[1]) ?? 40, on = p[2] != "off", ch = p[3], out = p[4]
         let saved = m.fx.character
         if ch != "none" { m.fx.character = ch }
@@ -289,6 +289,7 @@ enum CheckBench {
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { NSApp.terminate(nil) }
         }
+        return true
     }
 }
 
