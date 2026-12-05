@@ -7,3 +7,4 @@
 *.bak_diag
 /dist/
 /driver/build-release/
+/test_sharp

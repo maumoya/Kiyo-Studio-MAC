@@ -10,11 +10,15 @@ kiyoctl: kiyoctl.c
 	$(CC) $(CFLAGS) $(ARCHS) -mmacosx-version-min=10.13 -o $@.new $< -framework IOKit -framework CoreFoundation -framework CoreMediaIO -framework Security
 	mv $@.new $@
 
-kiyo-sharp: kiyo-sharp.m
+kiyo-sharp: kiyo-sharp.m sharp.h parse.h
 	$(CC) $(CFLAGS) $(ARCHS) -mmacosx-version-min=10.15 -fobjc-arc -o $@.new $< \
 		-framework AVFoundation -framework CoreMedia -framework CoreVideo -framework Foundation
 	mv $@.new $@
 
+# The glare-aware focus score (sharp.h) on a drawn scene: no camera needed, CI runs it.
+test-sharp: test_sharp.c sharp.h
+	$(CC) $(CFLAGS) -o test_sharp $<
+	./test_sharp
 
 test: kiyoctl
 	sh test-guard.sh && sh test.sh
@@ -40,6 +44,6 @@ uninstall-data:
 	@echo "kiyoctl settings, per-app settings and guard log removed."
 
 clean:
-	rm -rf kiyoctl kiyo-sharp *.new
+	rm -rf kiyoctl kiyo-sharp test_sharp *.new
 
-.PHONY: all test terms install uninstall uninstall-data clean
+.PHONY: all test test-sharp terms install uninstall uninstall-data clean

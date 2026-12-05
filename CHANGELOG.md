@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Autofocus ignores glare (parity with Kiyo Studio for Windows): `kiyo-sharp` and `kiyo-sharp --grid` leave out points within 2 px of a blown-out pixel (luma 235 or more), whose rim does not follow focus; a grid zone that is mostly glare reads 0; when glare covers over 3/4 of the picture every point counts, as before. The scores moved to `sharp.h` (plain C). New `make test-sharp` (runs in CI) sweeps a drawn scene: before, the peak sat on the glare (stop 6, 1749.8 vs 203.2 at the subject); after, on the subject (stop 2, 121.1 vs 2.4 at the glare, 49.8x).
 - Fuzzing: the camera-id, --roi and profile-line parsers moved to parse.h (no behaviour change) and are fuzzed with ClusterFuzzLite and AddressSanitizer on every pull request (2 min) and on main (10 min). Local run: 200,008 inputs, 0 crashes (ASan+UBSan).
 - CHECK bench: new `extras/check-bench/app.sh` runs the in-app bench in a fresh app copy and quits only that copy, by its PID (was: an ad-hoc launcher quit every running Kiyo Studio, the owner's live app included). Test: bench pid 23176 quit, the live app (pid 9336, same app path) kept running.
 - CHECK bench: a bench copy no longer runs the camera auto-upgrade or the daily update check, so it cannot update the installed Kiyo Pro camera under the owner (was: a newer bench build updated build 26 to 28 and showed Terms).
