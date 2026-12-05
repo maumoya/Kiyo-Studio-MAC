@@ -450,16 +450,9 @@ struct StudioView: View {
 
     var topBar: some View {
         HStack(spacing: 14) {
-            Group {
-                if let u = Bundle.main.url(forResource: "Logo", withExtension: "png"), let img = NSImage(contentsOf: u) {
-                    Image(nsImage: img).resizable().interpolation(.high)
-                } else {
-                    Image(systemName: "camera.aperture").resizable().foregroundStyle(Theme.neon)
-                }
-            }
-            .frame(width: 24, height: 24)
-            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-            .shadow(color: Theme.neon.opacity(0.6), radius: 6)
+            // Header keeps the green logo; the serpent-ring icon is for app icons only.
+            Image(systemName: "camera.aperture").font(.system(size: 18, weight: .bold)).foregroundStyle(Theme.neon)
+                .shadow(color: Theme.neon.opacity(0.6), radius: 6)
             Text("KIYO STUDIO").font(.system(size: 14, weight: .black)).tracking(3).foregroundStyle(Theme.text)
             statusPill(m.extStatus.uppercased(), active: m.extReady)
             Spacer()
