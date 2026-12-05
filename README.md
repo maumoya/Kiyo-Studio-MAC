@@ -338,7 +338,7 @@ Signing needs your own Apple team ID (set it in your environment; it is never st
 | 0.4.1 | **CAMERA** tab: any camera as the source, a live camera test and a 5 s compare of every camera |
 | 0.4.0 | **STYLE** tab (characters, try-on, skin view), camera scan, Use in calls, Fast or Best quality |
 | 0.4 Guard | kill switch, app allow-list, bypass warning, tamper-evident camera log, signed releases with `kiyoctl verify`, terms before install, **UNINSTALL ALL** |
-| next | daily update check with an off switch; one-line `scripts/install.sh` |
+| next | daily update check with an off switch; one-line `scripts/install.sh`; the camera pill shows the real Kiyo Pro camera state (ON, STARTING, NEEDS APPROVAL, RESTART NEEDED, NOT INSTALLED) and refreshes every 5 s |
 
 Full details: [CHANGELOG.md](CHANGELOG.md).
 

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Kiyo Studio camera pill: no longer says NOT INSTALLED while the Kiyo Pro camera extension is active. When the in-app camera lookup misses, it asks macOS for the extension's real state every 5 s and shows STARTING, RESTART NEEDED, NEEDS APPROVAL or NOT INSTALLED (CHECKING… at launch). Live check on build 28: CHECKING… → ON.
 - CHECK: the ASUS USB2.0 webcam now reads (0 → 7.3 fps): a camera that sends no frame in 2.5 s is reopened in its raw (YUY2) format, as on TEST. The 720p preset falls back to High where a camera lacks it.
 - CHECK: one missed face frame no longer blanks the score (only a gap over 2 s does). The bench also writes frames with a face, mean brightness, frame size and device format.
 - CAMERA › CAMERAS: TEST and COMPARE now sit under the camera list on one screen (sub-tabs 4 → 2: CAMERAS, CAPABILITIES).
