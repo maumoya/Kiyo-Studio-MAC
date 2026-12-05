@@ -43,7 +43,8 @@ Only the latest version on `main` is supported.
   the binary can remove the check. `kiyoctl guard selftest` runs the same checks from outside.
 - Release hardening (`driver/release.sh`): Developer ID signature, hardened runtime with no
   `get-task-allow`, Apple notarization and stapling, debug symbols stripped (the dSYM stays private), and
-  `SHA256SUMS` for every file, signed in CI with SLSA provenance (Sigstore). `kiyoctl verify` checks an
+  `SHA256SUMS` for every file, signed in CI with SLSA provenance (Sigstore, GitHub's attest action, pinned
+  by commit SHA). `kiyoctl verify` checks an
   installed app against it. Release builds also call `PT_DENY_ATTACH` and log a debugger found at launch:
   a speed bump that a skilled reverser gets around in minutes, not a protection to rely on. There is no
   obfuscation, license server or phoning home.
