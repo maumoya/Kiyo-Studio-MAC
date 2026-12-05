@@ -14,6 +14,16 @@
 </p>
 
 <p align="center">
+  <img src="docs/img/kiyo-studio-live.png" alt="Kiyo Studio live on a Mac: the owner on a Razer Kiyo Pro at 1920x1080, 30 FPS, with the crown mask, the peace gesture detected and the Kiyo Pro camera pill showing ON" width="100%">
+  <br><sub>Real capture, not a mockup: Kiyo Pro at 1080p30, crown mask, peace gesture detected, camera pill ON.</sub>
+</p>
+
+<p align="center">
+  <img src="docs/img/kiyo-studio-skin-metrics.png" alt="Kiyo Studio Analysis tab live: face box, Skin View set to Even, Skin Metrics showing look age 36, texture 10, fine lines 8, red spots 3" width="100%">
+  <br><sub>Real capture: Analysis tab with Skin View (Even) and Skin Metrics, look age 36. A cosmetic estimate for fun, not a measurement or a diagnosis.</sub>
+</p>
+
+<p align="center">
   <img src="assets/demo.gif" width="720" alt="Demo: a Kiyo filming a computer screen looks blocky and soft on one side; after make install, kiyoctl straight seats the lens at focus 197, the 3x3 sharpness grid turns even, and a 120 s live-stream check matches 228 of 228 frames. Drawn animation (made by assets/make-demo.py, no real camera frames) using numbers from a real run.">
 </p>
 
@@ -328,7 +338,7 @@ Signing needs your own Apple team ID (set it in your environment; it is never st
 | 0.4.1 | **CAMERA** tab: any camera as the source, a live camera test and a 5 s compare of every camera |
 | 0.4.0 | **STYLE** tab (characters, try-on, skin view), camera scan, Use in calls, Fast or Best quality |
 | 0.4 Guard | kill switch, app allow-list, bypass warning, tamper-evident camera log, signed releases with `kiyoctl verify`, terms before install, **UNINSTALL ALL** |
-| next | daily update check with an off switch; one-line `scripts/install.sh` |
+| next | daily update check with an off switch; one-line `scripts/install.sh`; the camera pill shows the real Kiyo Pro camera state (ON, STARTING, NEEDS APPROVAL, RESTART NEEDED, NOT INSTALLED) and refreshes every 5 s |
 
 Full details: [CHANGELOG.md](CHANGELOG.md).
 

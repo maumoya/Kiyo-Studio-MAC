@@ -2,6 +2,7 @@
 // the AI effects (sent to the camera), profiles with Save/Revert/Reset and backups, and app settings.
 import SwiftUI
 import AppKit
+import AVFoundation
 import ServiceManagement
 import UniformTypeIdentifiers
 
@@ -35,6 +36,11 @@ final class StudioModel: ObservableObject {
     @Published var launchAtLogin = SMAppService.mainApp.status == .enabled
     @Published var tab = "CAMERA"
     @Published var needsRestart = false
+    /// What macOS says about the camera extension (OSSystemExtension properties), so the pill never guesses.
+    enum ExtSystem { case unknown, missing, awaitingApproval, enabled }
+    @Published var extSystem = ExtSystem.unknown
+    var onCheckExtension: () -> Void = {}
+    private var ticks = 0
     /// Install progress: 0 idle, 1 asked macOS, 2 waiting for your OK, 3 installed, 4 running.
     @Published var installStage = 0
     @Published var latest = ""          // newest version on GitHub, e.g. "0.3.0"
@@ -92,6 +98,7 @@ final class StudioModel: ObservableObject {
     // MARK: camera links
 
     private func tick() {
+        ticks += 1
         work.async {
             let status = FXLink.read("kst ")
             let fw = kiyoFirmware()
@@ -102,7 +109,9 @@ final class StudioModel: ObservableObject {
                     self.extStatus = "Kiyo Pro camera: on"
                 } else {
                     self.live = [:]; self.extReady = false
-                    self.extStatus = FXLink.stream() == nil ? (self.needsRestart ? "Kiyo Pro camera: restart needed" : "Kiyo Pro camera: not installed") : "Kiyo Pro camera: idle"
+                    self.extStatus = "Kiyo Pro camera: " + self.extLabel()
+                    // Not answering: ask macOS every 5 s so the pill follows install, approval and removal.
+                    if self.ticks % 5 == 0 { self.onCheckExtension() }
                 }
                 let present = fw != nil
                 self.firmware = fw ?? "n/a"
@@ -110,6 +119,20 @@ final class StudioModel: ObservableObject {
                 self.kiyoPresent = present
                 if !self.preview.running && self.extReady { self.preview.start() }
             }
+        }
+    }
+
+    /// The pill when the camera does not answer: the device being listed wins, then what macOS reports.
+    private func extLabel() -> String {
+        if FXLink.stream() != nil || AVCaptureDevice.DiscoverySession(deviceTypes: [.external], mediaType: .video,
+            position: .unspecified).devices.contains(where: { $0.uniqueID == kiyoDeviceUID }) { return "idle" }
+        if needsRestart { return "restart needed" }
+        switch extSystem {
+        case .awaitingApproval: return "needs approval"
+        // Enabled but never listed: macOS starts a swapped camera extension only at boot.
+        case .enabled: return ticks > 20 ? "restart needed" : "starting"
+        case .missing: return "not installed"
+        case .unknown: return "checking…"
         }
     }
 
