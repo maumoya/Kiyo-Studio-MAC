@@ -22,6 +22,7 @@
 #import <CoreVideo/CoreVideo.h>
 #include <signal.h>
 #include <sys/time.h>
+#include "parse.h"
 
 @interface Grabber : NSObject <AVCaptureVideoDataOutputSampleBufferDelegate>
 @property int seen;
@@ -130,7 +131,7 @@ static AVCaptureDevice *find_device(const char *pick) {
     }
     NSArray<AVCaptureDevice *> *all = [AVCaptureDeviceDiscoverySession discoverySessionWithDeviceTypes:types mediaType:AVMediaTypeVideo position:AVCaptureDevicePositionUnspecified].devices;
     unsigned v = 0x1532, p = 0x0E03;
-    if (pick) sscanf(pick, "%x:%x", &v, &p);
+    if (pick) kiyo_parse_vidpid(pick, &v, &p);
     /* macOS names a USB camera's model "UVC Camera VendorID_<decimal> ProductID_<decimal>". */
     NSString *want = [NSString stringWithFormat:@"VendorID_%u ProductID_%u", v, p];
     for (AVCaptureDevice *d in all) if ([d.modelID containsString:want]) return d;
@@ -149,10 +150,7 @@ int main(int argc, char **argv) {
             int a = 2;
             if (a < argc && !strchr(argv[a], ':') && strncmp(argv[a], "--", 2)) grid_s = atof(argv[a++]);
             if (a + 1 < argc && !strcmp(argv[a], "--roi")) {
-                double r[4];
-                if (sscanf(argv[a + 1], "%lf,%lf,%lf,%lf", &r[0], &r[1], &r[2], &r[3]) == 4 && r[0] >= 0 && r[1] >= 0 && r[2] <= 1 && r[3] <= 1 && r[0] < r[2] && r[1] < r[3])
-                    memcpy(roi, r, sizeof roi);
-                else { fprintf(stderr, "kiyo-sharp: --roi takes left,top,right,bottom as fractions 0 to 1\n"); return 2; }
+                if (!kiyo_parse_roi(argv[a + 1], roi)) { fprintf(stderr, "kiyo-sharp: --roi takes left,top,right,bottom as fractions 0 to 1\n"); return 2; }
                 a += 2;
             }
             pick = a < argc ? argv[a] : NULL;

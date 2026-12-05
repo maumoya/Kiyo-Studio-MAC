@@ -53,3 +53,5 @@ Only the latest version on `main` is supported.
   `driver/Host/Terms.swift`). Only the macOS unified log keeps lines about it; no app can delete those.
 - No network for frames: CI runs `check-no-network.sh`, which fails if any target's entitlements ask for
   network access or the camera code uses a networking API.
+- Fuzzing: ClusterFuzzLite fuzzes the text parsers in `parse.h` (camera ids, `--roi`, profile lines) with
+  AddressSanitizer on every pull request and on main (`.github/workflows/cflite.yml`).

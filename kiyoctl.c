@@ -28,6 +28,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/file.h>
+#include "parse.h"
 #include <sys/time.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -1161,12 +1162,11 @@ static int cmd_load(const Camera *cam, const char *arg) {
     int n = 0, skipped = 0;
     long focus = -1;
     while (fgets(line, sizeof line, f)) {
-        char *eq = strchr(line, '=');
-        if (line[0] == '#' || !eq) continue;
-        *eq = 0;
-        long v = strtol(eq + 1, NULL, 10);
+        char *key, *rest;
+        long v;
+        if (!kiyo_profile_line(line, &key, &rest, &v)) continue;
         if (!strncmp(line, "straight-", 9) || !strncmp(line, "zoom-preset-", 12)) continue; /* not camera controls */
-        if (!strcmp(line, "pan-tilt")) { long pt[2]; if (sscanf(eq + 1, "%ld,%ld", &pt[0], &pt[1]) == 2 && pantilt_set(cam, pt[0], pt[1])) n++; else skipped++; continue; }
+        if (!strcmp(line, "pan-tilt")) { long pt[2]; if (sscanf(rest, "%ld,%ld", &pt[0], &pt[1]) == 2 && pantilt_set(cam, pt[0], pt[1])) n++; else skipped++; continue; }
         if (!find_control(line)) { skipped++; continue; }
         if (!strcmp(line, "focus-abs")) { focus = v; continue; } /* done last, with the slack-free move */
         if (set(cam, line, v, 1)) n++; else skipped++;        /* a value governed by an auto switch is refused: fine */
@@ -2133,7 +2133,7 @@ int main(int argc, char **argv) {
     if (!strcmp(cmd, "list")) return cmd_list(cams, n);
     if (!strcmp(cmd, "watch")) { /* works with the camera unplugged too */
         unsigned v = RAZER_VID, p = KIYO_PID;
-        if (pick && strchr(pick, ':')) sscanf(pick, "%x:%x", &v, &p);
+        if (pick && strchr(pick, ':')) kiyo_parse_vidpid(pick, &v, &p);
         else if (pick && atoi(pick) >= 0 && atoi(pick) < n) { v = (unsigned)cams[atoi(pick)].vid; p = (unsigned)cams[atoi(pick)].pid; }
         return cmd_watch((int)v, (int)p, a < argc ? argv[a] : NULL);
     }
@@ -2142,7 +2142,7 @@ int main(int argc, char **argv) {
     const Camera *cam = NULL;
     if (pick && strchr(pick, ':')) {
         unsigned v = 0, p = 0;
-        sscanf(pick, "%x:%x", &v, &p);
+        kiyo_parse_vidpid(pick, &v, &p);
         for (int i = 0; i < n && !cam; i++) if (cams[i].vid == (int)v && cams[i].pid == (int)p) cam = &cams[i];
     } else if (pick) {
         int i = atoi(pick);
