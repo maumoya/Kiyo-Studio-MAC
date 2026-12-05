@@ -14,6 +14,11 @@
 </p>
 
 <p align="center">
+  <img src="docs/img/kiyo-studio-live.jpg" alt="Kiyo Studio live on a Mac: the owner on a Razer Kiyo Pro at 1920x1080, 30 FPS, with the crown mask, the peace gesture detected and the Kiyo Pro camera pill showing ON" width="100%">
+  <br><sub>Real capture, not a mockup: Kiyo Pro at 1080p30, crown mask, peace gesture detected, camera pill ON.</sub>
+</p>
+
+<p align="center">
   <img src="assets/demo.gif" width="720" alt="Demo: a Kiyo filming a computer screen looks blocky and soft on one side; after make install, kiyoctl straight seats the lens at focus 197, the 3x3 sharpness grid turns even, and a 120 s live-stream check matches 228 of 228 frames. Drawn animation (made by assets/make-demo.py, no real camera frames) using numbers from a real run.">
 </p>
 
