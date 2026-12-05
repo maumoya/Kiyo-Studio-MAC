@@ -53,7 +53,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate, OSSyste
         model.onRemove = { [weak self] in self?.remove() }
         model.onUninstall = { [weak self] in self?.uninstallEverything() }
         model.onCheckExtension = { [weak self] in self?.checkExtension() }
-        CheckBench.runIfAsked(model)
+        let bench = CheckBench.runIfAsked(model)
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 760),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "Kiyo Studio"
@@ -65,8 +65,8 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate, OSSyste
         setupMenuBar()
         // `--popover` opens the menu-bar popover at launch (for screenshots and checks).
         if args.contains("--popover") { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.statusClicked() } }
-        autoUpgrade()
-        model.startDailyUpdateCheck()
+        // A bench copy only measures: it never updates the installed camera or checks for updates.
+        if !bench { autoUpgrade(); model.startDailyUpdateCheck() }
     }
 
     func setupMenuBar() {
