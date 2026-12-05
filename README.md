@@ -14,12 +14,12 @@
 </p>
 
 <p align="center">
-  <img src="docs/img/kiyo-studio-live.jpg" alt="Kiyo Studio live on a Mac: the owner on a Razer Kiyo Pro at 1920x1080, 30 FPS, with the crown mask, the peace gesture detected and the Kiyo Pro camera pill showing ON" width="100%">
+  <img src="docs/img/kiyo-studio-live.png" alt="Kiyo Studio live on a Mac: the owner on a Razer Kiyo Pro at 1920x1080, 30 FPS, with the crown mask, the peace gesture detected and the Kiyo Pro camera pill showing ON" width="100%">
   <br><sub>Real capture, not a mockup: Kiyo Pro at 1080p30, crown mask, peace gesture detected, camera pill ON.</sub>
 </p>
 
 <p align="center">
-  <img src="docs/img/kiyo-studio-skin-metrics.jpg" alt="Kiyo Studio Analysis tab live: face box, Skin View set to Even, Skin Metrics showing look age 36, texture 10, fine lines 8, red spots 3" width="100%">
+  <img src="docs/img/kiyo-studio-skin-metrics.png" alt="Kiyo Studio Analysis tab live: face box, Skin View set to Even, Skin Metrics showing look age 36, texture 10, fine lines 8, red spots 3" width="100%">
   <br><sub>Real capture: Analysis tab with Skin View (Even) and Skin Metrics, look age 36. A cosmetic estimate for fun, not a measurement or a diagnosis.</sub>
 </p>
 
