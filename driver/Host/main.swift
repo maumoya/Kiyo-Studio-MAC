@@ -52,6 +52,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate, OSSyste
         model.onInstall = { [weak self] in self?.install() }
         model.onRemove = { [weak self] in self?.remove() }
         model.onUninstall = { [weak self] in self?.uninstallEverything() }
+        model.onCheckExtension = { [weak self] in self?.checkExtension() }
         CheckBench.runIfAsked(model)
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 760),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
@@ -277,7 +278,20 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate, OSSyste
         OSSystemExtensionManager.shared.submitRequest(r)
     }
 
+    /// Status only: asks macOS whether the camera extension is enabled, waiting for approval, or absent.
+    var statusRequest: OSSystemExtensionRequest?
+    func checkExtension() {
+        guard statusRequest == nil else { return }
+        let r = OSSystemExtensionRequest.propertiesRequest(forExtensionWithIdentifier: extensionID, queue: .main)
+        r.delegate = self; statusRequest = r
+        OSSystemExtensionManager.shared.submitRequest(r)
+    }
+
     func request(_ request: OSSystemExtensionRequest, foundProperties properties: [OSSystemExtensionProperties]) {
+        let current = properties.filter { !$0.isUninstalling }
+        model?.extSystem = current.contains { $0.isEnabled } ? .enabled
+            : current.contains { $0.isAwaitingUserApproval } ? .awaitingApproval : .missing
+        if request === statusRequest { statusRequest = nil; return }
         let mine = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "0"
         let live = properties.filter { $0.isEnabled && !$0.isUninstalling }
         guard let cur = live.map(\.bundleVersion).max(by: { $0.compare($1, options: .numeric) == .orderedAscending }) else { return }
@@ -362,10 +376,12 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate, OSSyste
 
     func requestNeedsUserApproval(_ request: OSSystemExtensionRequest) {
         model?.installStage = 2
+        model?.extSystem = .awaitingApproval
         say("Waiting for you: System Settings > General > Login Items & Extensions > Camera Extensions, turn on Kiyo Pro.")
     }
 
     func request(_ request: OSSystemExtensionRequest, didFinishWithResult result: OSSystemExtensionRequest.Result) {
+        if request === statusRequest { statusRequest = nil; return }
         if request === propsRequest { return }
         if uninstalling { finishUninstall(cameraRemoved: true); return }
         if result == .completed {
@@ -382,6 +398,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate, OSSyste
     }
 
     func request(_ request: OSSystemExtensionRequest, didFailWithError error: Error) {
+        if request === statusRequest { statusRequest = nil; model?.extSystem = .unknown; return }
         if request === propsRequest { return }
         if uninstalling { say("Camera: \(error.localizedDescription)"); finishUninstall(cameraRemoved: false); return }
         say("Failed: \(error.localizedDescription)")
