@@ -24,6 +24,9 @@ jobs:
       - name: Build kiyoctl and kiyo-sharp (Apple silicon + Intel), warnings are errors
         run: make CFLAGS="-O2 -Wall -Wextra -Werror"
 
+      - name: Glare-aware focus score on a drawn scene (sharp.h)
+        run: make test-sharp CFLAGS="-O2 -Wall -Wextra -Werror"
+
       - name: Checks that need no camera
         run: |
           set -eu

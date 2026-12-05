@@ -2,7 +2,8 @@
  * kiyo-sharp - print how sharp a camera's picture is right now (bigger = sharper).
  *
  * `kiyoctl autofocus` runs this at each focus stop and keeps the sharpest one.
- * It reads a few frames and measures edge strength in the middle of the picture.
+ * It reads a few frames and measures edge strength in the middle of the picture, leaving out glare
+ * (blown-out spots: lamps, windows, reflections), whose rim does not follow focus. See sharp.h.
  * Frames stay in memory: nothing is saved, nothing leaves the machine.
  *
  *   kiyo-sharp [vid:pid]     print one number
@@ -23,6 +24,7 @@
 #include <signal.h>
 #include <sys/time.h>
 #include "parse.h"
+#include "sharp.h"
 
 @interface Grabber : NSObject <AVCaptureVideoDataOutputSampleBufferDelegate>
 @property int seen;
@@ -32,62 +34,32 @@
 @property dispatch_semaphore_t done;
 @end
 
-/* Mean squared Laplacian over the middle half of the picture, on the luma plane. */
-static double sharpness_of(CVPixelBufferRef px) {
+/* The luma (Y) plane of a frame, locked for reading; unlock with CVPixelBufferUnlockBaseAddress. */
+static const u8 *luma_of(CVPixelBufferRef px, long *w, long *h, long *row) {
     CVPixelBufferLockBaseAddress(px, kCVPixelBufferLock_ReadOnly);
     int planar = CVPixelBufferIsPlanar(px);
-    const uint8_t *base = planar ? CVPixelBufferGetBaseAddressOfPlane(px, 0) : CVPixelBufferGetBaseAddress(px);
-    size_t w = planar ? CVPixelBufferGetWidthOfPlane(px, 0) : CVPixelBufferGetWidth(px);
-    size_t h = planar ? CVPixelBufferGetHeightOfPlane(px, 0) : CVPixelBufferGetHeight(px);
-    size_t row = planar ? CVPixelBufferGetBytesPerRowOfPlane(px, 0) : CVPixelBufferGetBytesPerRow(px);
-    double sum = 0;
-    long n = 0;
-    if (base && w > 16 && h > 16) {
-        for (size_t y = h / 4; y < h * 3 / 4; y += 2) {
-            const uint8_t *p = base + y * row;
-            for (size_t x = w / 4; x < w * 3 / 4; x += 2) {
-                int lap = 4 * p[x] - p[x - 1] - p[x + 1] - p[x - row] - p[x + row];
-                sum += (double)lap * lap;
-                n++;
-            }
-        }
-    }
-    CVPixelBufferUnlockBaseAddress(px, kCVPixelBufferLock_ReadOnly);
-    return n ? sum / n : -1;
+    *w = (long)(planar ? CVPixelBufferGetWidthOfPlane(px, 0) : CVPixelBufferGetWidth(px));
+    *h = (long)(planar ? CVPixelBufferGetHeightOfPlane(px, 0) : CVPixelBufferGetHeight(px));
+    *row = (long)(planar ? CVPixelBufferGetBytesPerRowOfPlane(px, 0) : CVPixelBufferGetBytesPerRow(px));
+    return planar ? CVPixelBufferGetBaseAddressOfPlane(px, 0) : CVPixelBufferGetBaseAddress(px);
 }
 
-/* Sharpness of each zone of a 3x3 grid: the 99th percentile of |Laplacian| on the luma plane,
-   capped at 255. A lens that sits crooked in the Kiyo leaves one side soft, so one column drops. */
+/* Mean squared Laplacian over the middle half of the picture, glare left out (sharp.h). */
+static double frame_sharpness(CVPixelBufferRef px) {
+    long w, h, row;
+    const u8 *base = luma_of(px, &w, &h, &row);
+    double s = sharpness_of(base, w, h, row);
+    CVPixelBufferUnlockBaseAddress(px, kCVPixelBufferLock_ReadOnly);
+    return s;
+}
+
+/* Sharpness of each zone of a 3x3 grid (sharp.h): the 99th percentile of |Laplacian|, capped at 255,
+   glare left out. A lens that sits crooked in the Kiyo leaves one side soft, so one column drops. */
 static double roi[4] = {0, 0, 1, 1}; /* the part of the picture to grid: left, top, right, bottom as fractions */
-static int grid_of(CVPixelBufferRef px, int out[9]) {
-    CVPixelBufferLockBaseAddress(px, kCVPixelBufferLock_ReadOnly);
-    int planar = CVPixelBufferIsPlanar(px);
-    const uint8_t *base = planar ? CVPixelBufferGetBaseAddressOfPlane(px, 0) : CVPixelBufferGetBaseAddress(px);
-    long w = (long)(planar ? CVPixelBufferGetWidthOfPlane(px, 0) : CVPixelBufferGetWidth(px));
-    long h = (long)(planar ? CVPixelBufferGetHeightOfPlane(px, 0) : CVPixelBufferGetHeight(px));
-    long row = (long)(planar ? CVPixelBufferGetBytesPerRowOfPlane(px, 0) : CVPixelBufferGetBytesPerRow(px));
-    long L = (long)(w * roi[0]), T = (long)(h * roi[1]), R = (long)(w * roi[2]), B = (long)(h * roi[3]);
-    long rw = R - L, rh = B - T;
-    int ok = base && rw > 60 && rh > 60;
-    for (int j = 0; ok && j < 3; j++)
-        for (int i = 0; i < 3; i++) {
-            long x0 = L + rw * i / 3 + rw / 50 + 1, x1 = L + rw * (i + 1) / 3 - rw / 50 - 1;
-            long y0 = T + rh * j / 3 + rh / 50 + 1, y1 = T + rh * (j + 1) / 3 - rh / 50 - 1;
-            unsigned hist[256] = {0};
-            long cnt = 0;
-            for (long y = y0; y < y1; y++) {
-                const uint8_t *p = base + y * row;
-                for (long x = x0; x < x1; x++) {
-                    int e = abs(4 * p[x] - p[x - 1] - p[x + 1] - p[x - row] - p[x + row]);
-                    hist[e > 255 ? 255 : e]++;
-                    cnt++;
-                }
-            }
-            long acc = 0;
-            int e = 255;
-            for (; e > 0; e--) { acc += hist[e]; if (acc >= cnt / 100) break; }
-            out[j * 3 + i] = e;
-        }
+static int frame_grid(CVPixelBufferRef px, int out[9]) {
+    long w, h, row;
+    const u8 *base = luma_of(px, &w, &h, &row);
+    int ok = grid_of(base, w, h, row, roi, out);
     CVPixelBufferUnlockBaseAddress(px, kCVPixelBufferLock_ReadOnly);
     return ok;
 }
@@ -107,14 +79,14 @@ static double now_ms(void) {
         double t = now_ms();
         if (self.seen <= 6 || t - self.lastPrint < 500) return;
         int z[9];
-        if (!grid_of(px, z)) return;
+        if (!frame_grid(px, z)) return;
         self.lastPrint = t;
         printf("%.0f %d %d %d %d %d %d %d %d %d\n", t, z[0], z[1], z[2], z[3], z[4], z[5], z[6], z[7], z[8]);
         fflush(stdout);
         return;
     }
     if (self.seen <= 6) return; /* let exposure and the stream settle */
-    double s = sharpness_of(px);
+    double s = frame_sharpness(px);
     if (s > self.best) self.best = s;
     if (self.seen == 12) dispatch_semaphore_signal(self.done);
 }
