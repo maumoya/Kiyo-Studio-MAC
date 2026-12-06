@@ -34,6 +34,7 @@ final class StudioModel: ObservableObject {
     @Published var message = ""
     @Published var flashOn = FXLink.read("kpv ") != "on"   // ring light lit = the real Kiyo is filming
     @Published var launchAtLogin = SMAppService.mainApp.status == .enabled
+    @Published var showMenuBarIcon = UserDefaults.standard.object(forKey: "ShowMenuBarIcon") as? Bool ?? true
     @Published var tab = "CAMERA"
     @Published var needsRestart = false
     /// What macOS says about the camera extension (OSSystemExtension properties), so the pill never guesses.
@@ -399,6 +400,13 @@ final class StudioModel: ObservableObject {
         do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } }
         catch { message = "Launch at login: \(error.localizedDescription)" }
         launchAtLogin = SMAppService.mainApp.status == .enabled
+    }
+
+    /// Shows or hides the menu bar icon at once. The Dock icon (or opening the app again) still opens the window.
+    func toggleMenuBarIcon(_ on: Bool) {
+        UserDefaults.standard.set(on, forKey: "ShowMenuBarIcon")
+        showMenuBarIcon = on
+        Controller.shared?.statusItem?.isVisible = on
     }
 
     func checkUpdate() {
@@ -1035,6 +1043,8 @@ struct StudioView: View {
             VStack(spacing: 10) {
                 ToggleRow(title: "Launch at login", subtitle: "Starts in the menu bar and re-applies your profile",
                           isOn: Binding(get: { m.launchAtLogin }, set: { m.toggleLogin($0) }))
+                ToggleRow(title: "Show icon in menu bar", subtitle: "Off: open Kiyo Studio from the Dock or Applications",
+                          isOn: Binding(get: { m.showMenuBarIcon }, set: { m.toggleMenuBarIcon($0) }))
                 UpdateToggle(m: m)
                 HStack {
                     Button("CHECK FOR UPDATES") { m.checkUpdate() }.buttonStyle(OutlineButtonStyle())
