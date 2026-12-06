@@ -114,8 +114,9 @@ For a script, read TERMS.md once, then `sudo make install ACCEPT_TERMS=1`. Witho
 nothing is copied.
 
 One line, also to update later (checks the release zip against its signed SLSA provenance with
-[slsa-verifier](https://github.com/slsa-framework/slsa-verifier) (`brew install slsa-verifier`), then builds
-and runs `make install`; it stops if slsa-verifier is missing unless you set `ALLOW_UNVERIFIED=1`; `--check`
+`gh attestation verify` from [GitHub CLI](https://cli.github.com) (`brew install gh`, no login needed), then
+builds and runs `make install`; it stops if gh is missing unless you set `ALLOW_UNVERIFIED=1`; releases up to
+v0.4.0 are checked with [slsa-verifier](https://github.com/slsa-framework/slsa-verifier) instead; `--check`
 only says whether an update is out):
 
 ```sh
@@ -257,7 +258,8 @@ remove the check, so it is not copy protection.
 
 No notarized app release exists yet: today's releases ship the `kiyoctl` CLI only, and you build the app
 yourself in Xcode. Once app releases start, they will come with `SHA256SUMS` (the hash of the zip and of every file in the app),
-signed by this repo's release workflow with SLSA provenance (Sigstore). After installing, run:
+signed by this repo's release workflow with SLSA provenance (Sigstore, GitHub's attest action; check it with
+`gh attestation verify SHA256SUMS --bundle KiyoStudio-<tag>.intoto.jsonl -R maumoya/Kiyo-Studio-MAC`). After installing, run:
 
     kiyoctl verify SHA256SUMS            # checks /Applications/KiyoDriver.app
     kiyoctl verify SHA256SUMS path/to/KiyoDriver.app

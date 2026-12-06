@@ -4,11 +4,13 @@
 #   sh install.sh --check    only say whether an update is out
 #   KIYO_VERSION=v0.4.0 sh install.sh   pin a release;  PREFIX=~/.local sh install.sh   other folder
 #   FORCE=1 reinstalls the same version;  ACCEPT_TERMS=1 accepts TERMS.md without asking
-# What it checks: slsa-verifier checks the release's SLSA provenance (Sigstore signature, this repository,
-# this tag) and that it covers the zip; the zip's SHA-256 must also equal the digest the provenance gives
-# for that file. Without slsa-verifier (brew install slsa-verifier) it stops: the provenance's digest alone
-# comes from the same release as the zip, so it proves no more than the zip. ALLOW_UNVERIFIED=1 installs
-# anyway on the digest check only. Then it builds from source with `make` and installs with
+# What it checks: `gh attestation verify` checks the release's SLSA provenance (Sigstore signature, this
+# repository, this tag, the release workflow) and that it covers the zip; it needs GitHub's gh tool
+# (brew install gh) but no GitHub login. Releases up to v0.4.0 came from slsa-github-generator; for those,
+# slsa-verifier (brew install slsa-verifier) is used when gh cannot check them. The zip's SHA-256 must
+# also equal the digest the provenance gives for that file. With neither tool it stops: the provenance's
+# digest alone comes from the same release as the zip, so it proves no more than the zip.
+# ALLOW_UNVERIFIED=1 installs anyway on the digest check only. Then it builds from source with `make` and installs with
 # `make install`, which shows TERMS.md and installs only after you accept them.
 set -eu
 REPO=maumoya/Kiyo-Studio-MAC
@@ -40,14 +42,20 @@ say "Downloading $zip ..."
 curl -fsSL -o "$tmp/$zip" "$base/$zip" || die "download failed: $zip"
 curl -fsSL -o "$tmp/$prov" "$base/$prov" || die "download failed: $prov (no provenance, not installing)"
 
-if command -v slsa-verifier >/dev/null 2>&1; then
-    slsa-verifier verify-artifact "$tmp/$zip" --provenance-path "$tmp/$prov" \
-        --source-uri "github.com/$REPO" --source-tag "$tag" || die "slsa-verifier rejected the provenance"
-    say "Sigstore signature verified (slsa-verifier)."
+have_gh=0; command -v gh >/dev/null 2>&1 && have_gh=1
+have_slsa=0; command -v slsa-verifier >/dev/null 2>&1 && have_slsa=1
+if [ "$have_gh" = 1 ] && gh attestation verify "$tmp/$zip" --bundle "$tmp/$prov" -R "$REPO" \
+        --source-ref "refs/tags/$tag" --signer-workflow "$REPO/.github/workflows/release.yml" >/dev/null 2>&1; then
+    say "Sigstore signature verified (gh attestation verify)."
+elif [ "$have_slsa" = 1 ] && slsa-verifier verify-artifact "$tmp/$zip" --provenance-path "$tmp/$prov" \
+        --source-uri "github.com/$REPO" --source-tag "$tag" >/dev/null 2>&1; then
+    say "Sigstore signature verified (slsa-verifier, release from before v0.4.1)."
+elif [ "$have_gh" = 1 ] || [ "$have_slsa" = 1 ]; then
+    die "the release signature did not verify, not installing (releases before v0.4.1 need slsa-verifier: brew install slsa-verifier)"
 elif [ "${ALLOW_UNVERIFIED:-}" = 1 ]; then
-    say "WARNING: slsa-verifier not found; ALLOW_UNVERIFIED=1, so only the digest is checked (not who signed it)."
+    say "WARNING: gh not found; ALLOW_UNVERIFIED=1, so only the digest is checked (not who signed it)."
 else
-    die "slsa-verifier not found, so the release signature cannot be checked. Install it (brew install slsa-verifier) and run again, or set ALLOW_UNVERIFIED=1 to install on the digest check only."
+    die "gh not found, so the release signature cannot be checked. Install it (brew install gh; no login needed) and run again, or set ALLOW_UNVERIFIED=1 to install on the digest check only."
 fi
 payload=$(sed -n 's/.*"payload": *"\([^"]*\)".*/\1/p' "$tmp/$prov" | head -n 1 | base64 -D 2>/dev/null) ||
     die "provenance is unreadable"
