@@ -107,6 +107,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate, OSSyste
         Controller.shared = self
         registerHotKey()
         showPrivacy(FXLink.read("kpv ") == "on")
+        statusItem.isVisible = UserDefaults.standard.object(forKey: "ShowMenuBarIcon") as? Bool ?? true
     }
 
     // Kill switch: the Kiyo Pro camera sends a black "Camera off" picture and closes the real camera.
