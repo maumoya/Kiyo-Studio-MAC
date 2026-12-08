@@ -1151,7 +1151,32 @@ static int cmd_autolock(const Camera *cam, int wb, int argc, char **argv) {
     return ok ? 0 : 1;
 }
 
-static int cmd_preset(const Camera *cam, const char *name) {
+static int cmd_save(const Camera *cam, const char *arg);
+static int cmd_load(const Camera *cam, const char *arg);
+
+/* The sharp screen settings (exposure + the focus autofocus measured) live in their own profile,
+   so `preset screen` brings the measured focus back instead of starting from a guess. */
+static void screen_profile(char *buf, size_t n) {
+    snprintf(buf, n, "%s/.kiyoctl-screen", getenv("HOME") ? getenv("HOME") : ".");
+}
+
+static int cmd_preset(const Camera *cam, const char *name, const char *opt) {
+    char sp[1024];
+    screen_profile(sp, sizeof sp);
+    if (!strcmp(name, "screen") && opt && !strcmp(opt, "save")) {
+        long af = 1;
+        if (get(cam, "auto-focus", GET_CUR, &af) && af != 0) {
+            fprintf(stderr, "kiyoctl: auto focus is on: run kiyoctl preset screen fresh, then kiyoctl autofocus, then save\n");
+            return 1;
+        }
+        int r = cmd_save(cam, sp);
+        if (!r) printf("screen focus saved: kiyoctl preset screen puts it back\n");
+        return r;
+    }
+    if (!strcmp(name, "screen") && !access(sp, R_OK) && !(opt && !strcmp(opt, "fresh"))) {
+        printf("using your saved screen settings (%s); kiyoctl preset screen fresh ignores them\n", sp);
+        return cmd_load(cam, sp);
+    }
     if (!strcmp(name, "screen")) {
         /* Filming a monitor or laptop screen: auto exposure blows the text out into a glow. */
         /* 1.5 ms, kept inside what this camera offers. Measured on a Razer Kiyo filming a BIOS screen:
@@ -2143,7 +2168,8 @@ static void usage(void) {
         "                               --bytes [--pro] <setting> <v>: print the command, send nothing\n"
         "  kiyoctl autoexpose [--wait ms]  one-shot exposure: meter once, then hold it (no pumping)\n"
         "  kiyoctl autowb [--wait ms]   one-shot white balance: meter once, then hold the colour\n"
-        "  kiyoctl preset screen        filming a monitor: short manual exposure, no glow\n"
+        "  kiyoctl preset screen [save|fresh]  filming a monitor: short manual exposure, no glow;\n"
+        "                               save keeps the focus autofocus found, later runs put it back\n"
         "  kiyoctl preset default       everything back to the camera's defaults\n"
         "  kiyoctl save [file]          write the current settings (default ~/.kiyoctl)\n"
         "  kiyoctl load [file]          put saved settings back, e.g. after a replug\n"
@@ -2219,7 +2245,7 @@ int main(int argc, char **argv) {
         snprintf(def, sizeof def, "%s %04x:%04x", sh, cam->vid, cam->pid);
         return cmd_autofocus(cam, x && !strcmp(x, "--score") && y ? y : def);
     }
-    if (!strcmp(cmd, "preset") && x) return cmd_preset(cam, x);
+    if (!strcmp(cmd, "preset") && x) return cmd_preset(cam, x, y);
     if (!strcmp(cmd, "autoexpose")) return cmd_autolock(cam, 0, argc - a, argv + a);
     if (!strcmp(cmd, "autowb")) return cmd_autolock(cam, 1, argc - a, argv + a);
     if (!strcmp(cmd, "info")) return cmd_info(cam);
