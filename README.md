@@ -388,8 +388,9 @@ text. Zones that are dark or flat are left out; if too many are, the answer is `
 ## Autofocus that locks
 
 `kiyoctl autofocus` sweeps the focus range from far to near in a coarse pass, then a fine pass around
-the best stop, lands on the sharpest value using the homing move, checks the result and locks it
-(auto focus off). The camera then stops hunting, which is what you want for a fixed subject such as a
+the best stop, then lands by coming down one step at a time and stays on the first stop within 5% of
+the fine peak, and locks it (auto focus off). With nothing to focus on (screen off, lens covered) it
+stops with an error instead of locking a soft picture. The camera then stops hunting, which is what you want for a fixed subject such as a
 desk, a document or a screen.
 
 It needs a sharpness number at each stop. By default it runs `kiyo-sharp`, which grabs a few frames and

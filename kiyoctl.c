@@ -363,7 +363,7 @@ static int home_then(const Camera *cam, long from, long lo, long hi) {
 }
 
 /* Step down from `from` to `to`, scoring each stop. Stops as soon as the picture falls off past the peak. */
-static int sweep(const Camera *cam, const char *score_cmd, long from, long to, long step, int settle_ms, long *best_f, double *best) {
+static int sweep(const Camera *cam, const char *score_cmd, long from, long to, long step, int settle_ms, long *best_f, double *best, double *low) {
     for (long f = from; f >= to; f -= step) {
         if (!set(cam, "focus-abs", f, 0)) return 0;
         pause_ms(settle_ms);
@@ -371,6 +371,7 @@ static int sweep(const Camera *cam, const char *score_cmd, long from, long to, l
         if (s < 0) { fprintf(stderr, "kiyoctl: the scoring command gave no number: %s\n", score_cmd); return 0; }
         printf("  focus %3ld  sharpness %.1f\n", f, s);
         fflush(stdout);
+        if (low && (*low < 0 || s < *low)) *low = s;
         if (s > *best) { *best = s; *best_f = f; }
         else if (*best > 0 && s < *best * 0.5 && f < *best_f) break;
     }
@@ -378,36 +379,81 @@ static int sweep(const Camera *cam, const char *score_cmd, long from, long to, l
 }
 
 /*
+ * Come down from `top` toward `bottom` one motor step at a time, scoring each stop, and stay on
+ * the first stop that reaches `want`. The lens has play: the same number lands somewhere else
+ * depending on the path that led there, so a homed jump to the best number often misses (measured:
+ * 347 against a fine peak of 706). Coming down slowly and stopping where the picture is measured
+ * sharp is what makes the result repeatable. Returns the stop, or -1; *got is the best score seen.
+ */
+/* Wait after each focus move before scoring. kiyo-sharp already drops its first 6 frames. */
+#ifndef AF_SETTLE_MS
+#define AF_SETTLE_MS 500
+#endif
+
+/* A real subject gives a sharp peak: measured 36x to 43x over the softest stop on a lit screen,
+   2.6x on a dark one (scores 6 to 17). Below this there is nothing to focus on. */
+#define AF_MIN_CONTRAST 4
+
+static long land(const Camera *cam, const char *score_cmd, long top, long bottom, double want, int settle_ms, double *got) {
+    *got = -1;
+    for (long f = top; f >= bottom; f--) {
+        if (!set(cam, "focus-abs", f, 1)) return -1;
+        pause_ms(settle_ms);
+        double s = sharpness(score_cmd);
+        if (s < 0) return -1;
+        printf("  landing %3ld  sharpness %.1f\n", f, s);
+        fflush(stdout);
+        if (s > *got) *got = s;
+        if (s >= want) return f;
+    }
+    return -1;
+}
+
+static double wall_ms(void);
+
+/*
  * The Kiyo's own autofocus hunts, and it locks onto the wrong thing when you film a screen.
  * This finds the sharpest position by measuring the picture: a coarse pass down from the top,
- * a fine pass around the peak, then a homed move to the winner, checked by a last measurement.
+ * a fine pass around the peak, then a landing that comes down one step at a time and stays on
+ * the first stop within 5% of the fine peak (10%, then 15%, on a retry).
+ * The fine pass is the reference, not the coarse one: a coarse reading can be a one-off spike
+ * (measured 1245 once, against a repeatable 706) that no landing reaches.
  * Auto focus stays off afterwards.
  */
 static int cmd_autofocus(const Camera *cam, const char *score_cmd) {
     long lo, hi, best_f = -1, fine_f = -1;
-    double best = -1, fine = -1;
+    double best = -1, fine = -1, end = -1, low = -1, t0 = wall_ms();
     if (!focus_range(cam, &lo, &hi)) return 1;
     long coarse = (hi - lo) / 16 > 0 ? (hi - lo) / 16 : 1, step = coarse / 6 > 0 ? coarse / 6 : 1;
     printf("coarse pass\n");
+    fflush(stdout);
     if (!home_then(cam, hi, lo, hi)) return 1;
-    if (!sweep(cam, score_cmd, hi, lo, coarse, 800, &best_f, &best)) return 1;
+    if (!sweep(cam, score_cmd, hi, lo, coarse, AF_SETTLE_MS, &best_f, &best, &low)) return 1;
+    if (best < low * AF_MIN_CONTRAST) {
+        fprintf(stderr, "kiyoctl: nothing to focus on: the sharpest stop scored %.1f, the softest %.1f (screen off, covered or too dark?)\n", best, low);
+        return 1;
+    }
     long top = best_f + coarse > hi ? hi : best_f + coarse, bottom = best_f - coarse < lo ? lo : best_f - coarse;
     printf("fine pass\n");
+    fflush(stdout);
     if (!home_then(cam, top, lo, hi)) return 1;
-    if (!sweep(cam, score_cmd, top, bottom, step, 700, &fine_f, &fine)) return 1;
-    if (fine_f < 0 || fine < best * 0.8) { fine_f = best_f; fine = best; }
-    double peak = fine > best ? fine : best, end = -1;
-    /* The sharp point can sit right at the edge where the picture falls off: if the first landing
-       misses, try a little higher, which is the safe side. */
+    if (!sweep(cam, score_cmd, top, bottom, step, AF_SETTLE_MS, &fine_f, &fine, NULL)) return 1;
+    if (fine_f < 0) { fine_f = best_f; fine = best; }
+    static const double share[3] = { 0.95, 0.9, 0.85 };
     for (int try = 0; try < 3; try++) {
-        long f = fine_f + try * step > hi ? hi : fine_f + try * step;
-        if (!focus_to(cam, f, lo, hi)) return 1;
-        end = sharpness(score_cmd);
-        if (end >= peak * 0.7) { printf("focus %ld  sharpness %.1f (peak seen %.1f)\n", f, end, peak); return 0; }
-        printf("  landing at %ld gave %.1f, trying again\n", f, end);
+        long from = fine_f + 2 * step > hi ? hi : fine_f + 2 * step;
+        long to = fine_f - 2 * step < lo ? lo : fine_f - 2 * step;
+        if (!home_then(cam, from, lo, hi)) return 1;
+        long f = land(cam, score_cmd, from, to, fine * share[try], AF_SETTLE_MS, &end);
+        if (f >= 0) {
+            printf("focus %ld  sharpness %.1f (fine peak %.1f at %ld, %.0f%%)  took %.0f s\n",
+                   f, end, fine, fine_f, 100 * end / fine, (wall_ms() - t0) / 1000);
+            return 0;
+        }
+        printf("  no stop reached %.0f%% of %.1f, trying again\n", 100 * share[try], fine);
         fflush(stdout);
     }
-    fprintf(stderr, "kiyoctl: could not land on the sharp point (best seen %.1f at %ld, now %.1f)\n", peak, fine_f, end);
+    fprintf(stderr, "kiyoctl: could not land on the sharp point (fine peak %.1f at %ld, best landing %.1f)\n", fine, fine_f, end);
     return 1;
 }
 
