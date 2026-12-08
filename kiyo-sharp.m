@@ -2,8 +2,8 @@
  * kiyo-sharp - print how sharp a camera's picture is right now (bigger = sharper).
  *
  * `kiyoctl autofocus` runs this at each focus stop and keeps the sharpest one.
- * It reads a few frames and measures edge strength in the middle of the picture, leaving out glare
- * (blown-out spots: lamps, windows, reflections), whose rim does not follow focus. See sharp.h.
+ * It reads 6 frames (after 6 to settle), measures edge strength in the middle of the picture, leaving out glare
+ * (blown-out spots: lamps, windows, reflections), whose rim does not follow focus, and prints the median. See sharp.h.
  * Frames stay in memory: nothing is saved, nothing leaves the machine.
  *
  *   kiyo-sharp [vid:pid]     print one number
@@ -30,7 +30,7 @@
 @property int seen;
 @property int grid;           /* 1: print the 3x3 grid instead of one number */
 @property double lastPrint;
-@property double best;
+@property double best;        /* median of frames 7..12: one odd frame cannot win */
 @property dispatch_semaphore_t done;
 @end
 
@@ -70,7 +70,14 @@ static double now_ms(void) {
     return tv.tv_sec * 1000.0 + tv.tv_usec / 1000.0;
 }
 
-@implementation Grabber
+static int by_value(const void *a, const void *b) {
+    double x = *(const double *)a, y = *(const double *)b;
+    return (x > y) - (x < y);
+}
+
+@implementation Grabber {
+    double scores[6];
+}
 - (void)captureOutput:(AVCaptureOutput *)o didOutputSampleBuffer:(CMSampleBufferRef)sb fromConnection:(AVCaptureConnection *)c {
     CVPixelBufferRef px = CMSampleBufferGetImageBuffer(sb);
     if (!px) return;
@@ -86,9 +93,13 @@ static double now_ms(void) {
         return;
     }
     if (self.seen <= 6) return; /* let exposure and the stream settle */
-    double s = frame_sharpness(px);
-    if (s > self.best) self.best = s;
-    if (self.seen == 12) dispatch_semaphore_signal(self.done);
+    if (self.seen > 12) return;
+    scores[self.seen - 7] = frame_sharpness(px);
+    if (self.seen == 12) {
+        qsort(scores, 6, sizeof scores[0], by_value);
+        self.best = (scores[2] + scores[3]) / 2;
+        dispatch_semaphore_signal(self.done);
+    }
 }
 @end
 
