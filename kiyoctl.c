@@ -415,7 +415,7 @@ static double wall_ms(void);
  * The Kiyo's own autofocus hunts, and it locks onto the wrong thing when you film a screen.
  * This finds the sharpest position by measuring the picture: a coarse pass down from the top,
  * a fine pass around the peak, then a landing that comes down one step at a time and stays on
- * the first stop within 5% of the fine peak (10%, then 15%, on a retry).
+ * the first stop within 10% of the fine peak; after a miss it aims for 95% of the best landing seen.
  * The fine pass is the reference, not the coarse one: a coarse reading can be a one-off spike
  * (measured 1245 once, against a repeatable 706) that no landing reaches.
  * Auto focus stays off afterwards.
@@ -439,18 +439,23 @@ static int cmd_autofocus(const Camera *cam, const char *score_cmd) {
     if (!home_then(cam, top, lo, hi)) return 1;
     if (!sweep(cam, score_cmd, top, bottom, step, AF_SETTLE_MS, &fine_f, &fine, NULL)) return 1;
     if (fine_f < 0) { fine_f = best_f; fine = best; }
-    static const double share[3] = { 0.95, 0.9, 0.85 };
+    static const double share[3] = { 0.9, 0.85, 0.8 };
+    double reach = -1; /* best score any landing pass reached */
     for (int try = 0; try < 3; try++) {
         long from = fine_f + 2 * step > hi ? hi : fine_f + 2 * step;
         long to = fine_f - 2 * step < lo ? lo : fine_f - 2 * step;
         if (!home_then(cam, from, lo, hi)) return 1;
-        long f = land(cam, score_cmd, from, to, fine * share[try], AF_SETTLE_MS, &end);
+        double want = fine * share[try];
+        /* The fine pass can read high (measured 1758 vs landings of 1583): after a miss, aim for 95% of what a landing really reached. */
+        if (reach > 0 && reach * 0.95 < want) want = reach * 0.95;
+        long f = land(cam, score_cmd, from, to, want, AF_SETTLE_MS, &end);
+        if (end > reach) reach = end;
         if (f >= 0) {
             printf("focus %ld  sharpness %.1f (fine peak %.1f at %ld, %.0f%%)  took %.0f s\n",
                    f, end, fine, fine_f, 100 * end / fine, (wall_ms() - t0) / 1000);
             return 0;
         }
-        printf("  no stop reached %.0f%% of %.1f, trying again\n", 100 * share[try], fine);
+        printf("  no stop reached %.1f (best %.1f), trying again\n", want, end);
         fflush(stdout);
     }
     fprintf(stderr, "kiyoctl: could not land on the sharp point (fine peak %.1f at %ld, best landing %.1f)\n", fine, fine_f, end);
