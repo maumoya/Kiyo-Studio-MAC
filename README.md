@@ -404,7 +404,9 @@ pass any command that prints one number (bigger = sharper):
 kiyoctl autofocus --score "python3 my_sharpness.py"
 ```
 
-## Filming a screen
+## Filming a screen (Screen Focus Memory)
+
+<p align="center"><img src="docs/img/kiyo-screen-focus.jpg" alt="Razer Kiyo photo of a laptop screen, sharp after kiyoctl preset screen" width="100%"><br><sub>Real capture: a Razer Kiyo filming a laptop screen right after <code>kiyoctl preset screen</code> (saved focus 198, back in 3 s). Desktop labels pixelated for privacy.</sub></p>
 
 Auto exposure turns bright text on a screen into a glow. `kiyoctl preset screen` switches to a short
 manual exposure and turns auto focus off, so the picture stops pumping when the screen content changes.
