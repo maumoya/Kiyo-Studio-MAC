@@ -411,7 +411,8 @@ kiyoctl autofocus --score "python3 my_sharpness.py"
 Auto exposure turns bright text on a screen into a glow. `kiyoctl preset screen` switches to a short
 manual exposure and turns auto focus off, so the picture stops pumping when the screen content changes.
 Then run `kiyoctl autofocus` once and `kiyoctl preset screen save`: from then on `kiyoctl preset screen`
-puts that exact sharp focus back (`kiyoctl preset screen fresh` starts over). If colors drift, fix the white balance too:
+puts that exact sharp focus back (`kiyoctl preset screen fresh` starts over).
+In Kiyo Studio the same two steps are buttons: EFFECTS → PRESETS → Screen Focus Memory (SAVE / LOAD SCREEN FOCUS). If colors drift, fix the white balance too:
 `kiyoctl set auto-white-balance-temp 0` and `kiyoctl set white-balance-temp 4600`.
 Turn the ring light off (it is a physical dial on the camera; software cannot switch it) to avoid a glare ring.
 

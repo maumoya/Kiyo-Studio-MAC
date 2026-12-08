@@ -181,6 +181,22 @@ final class StudioModel: ObservableObject {
 
     func hwAuto(_ key: String) -> Bool { (hw[key]?.value ?? 0) != 0 }
 
+    /// Screen Focus Memory: `kiyoctl preset screen save` keeps the current manual focus and exposure for filming a
+    /// screen; `kiyoctl preset screen` puts them back (~/.kiyoctl-screen). Save refuses while auto focus is on.
+    func screenFocus(save: Bool) {
+        let t0 = Date()
+        work.async {
+            let r = Kiyoctl.run(save ? ["preset", "screen", "save"] : ["preset", "screen"])
+            let secs = Date().timeIntervalSince(t0)
+            DispatchQueue.main.async {
+                let line = r.out.split(separator: "\n").first.map(String.init) ?? ""
+                self.message = (r.code == 0 ? line : "Screen focus: " + (line.isEmpty ? "kiyoctl error \(r.code)" : line))
+                    + String(format: " (%.1f s)", secs)
+                self.refreshHardware()
+            }
+        }
+    }
+
     /// One-shot lock: the camera meters exposure (or white balance) once, then holds it. Uses `kiyoctl autoexpose` /
     /// `autowb`; an older kiyoctl without them gets the same steps through get/set.
     func lockAuto(wb: Bool) {
@@ -711,6 +727,13 @@ struct StudioView: View {
                 Button("STRAIGHT LENS (197)") { m.setHW("focus-abs", 197) }.buttonStyle(OutlineButtonStyle())
                 Button("REFRESH") { m.refreshHardware() }.buttonStyle(OutlineButtonStyle(color: Theme.secondary))
             }
+            SectionHeader(title: "Screen Focus Memory")
+            HStack {
+                Button("SAVE SCREEN FOCUS") { m.screenFocus(save: true) }.buttonStyle(OutlineButtonStyle())
+                Button("LOAD SCREEN FOCUS") { m.screenFocus(save: false) }.buttonStyle(OutlineButtonStyle(color: Theme.secondary))
+            }
+            Text("Focus on the screen by hand (auto focus off), then SAVE. LOAD brings it back in about 3 s.")
+                .font(.system(size: 10)).foregroundStyle(Theme.secondary)
             }
         SectionHeader(title: "Picture")
         Card {
