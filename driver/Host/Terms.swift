@@ -86,6 +86,7 @@ enum Uninstaller {
             lib.appendingPathComponent("Saved Application State/\(bundleID).savedState"),
             home.appendingPathComponent(".kiyoctl"),
             home.appendingPathComponent(".kiyoctl-guard.log"),
+            home.appendingPathComponent(".kiyoctl-screen"),
             home.appendingPathComponent(".kiyoctl.d"),
         ]
         // The app group folder shared with the camera (background pictures).
@@ -102,7 +103,7 @@ enum Uninstaller {
             - the Kiyo Pro camera and its saved settings (kill switch, allow-list, effects)
             - your profiles, backups and background pictures
             - Kiyo Studio's settings, caches and launch at login
-            - kiyoctl's saved settings, per-app settings and guard log
+            - kiyoctl's saved settings, saved screen focus, per-app settings and guard log
             - Kiyo Studio itself (moved to the Trash)
             kiyoctl in /usr/local/bin stays: remove it with "sudo make uninstall".
             macOS may ask for your password to remove the camera.

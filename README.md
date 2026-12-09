@@ -335,7 +335,7 @@ Signing needs your own Apple team ID (set it in your environment; it is never st
 
 | Version | What you get |
 |---|---|
-| Unreleased | Autofocus ignores glare: `kiyo-sharp` leaves out blown-out spots (lamps, windows, ring-light reflections), so the focus peak follows you, not the glare (drawn scene: peak moved from glare stop 6 to subject stop 2, subject 49.8x the glare stop; `make test-sharp`) |
+| Unreleased | Autofocus ignores glare: `kiyo-sharp` leaves out blown-out spots (lamps, windows, ring-light reflections), so the focus peak follows you, not the glare; bright thin text (a BIOS screen) still counts, only big blobs are glare (live BIOS sweep: peak 220 blurry → 200 sharp; drawn scene: peak moved from glare stop 6 to subject stop 2, subject 49.8x the glare stop; `make test-sharp`) |
 | Unreleased | CHECK bench (`extras/check-bench/app.sh`) quits only the app copy it launched, by PID; your open Kiyo Studio keeps running |
 | Unreleased | CHECK bench copy skips the camera auto-upgrade and update check, so it never updates your installed Kiyo Pro camera |
 | 0.5.0 build 21 | six main tabs with sub-tabs; STYLE frames, Nudge, wave, clap and confetti gestures, skin metrics; zoom presets menu, backups with RESTORE, USB 2 warning, Kiyo picker; `kiyoctl info`, `models`, `fov`, `pantilt`, `zoom-preset`, `razer` (35 of 35 [options](docs/PARITY-kiyo-control.md) matched) |
@@ -388,8 +388,9 @@ text. Zones that are dark or flat are left out; if too many are, the answer is `
 ## Autofocus that locks
 
 `kiyoctl autofocus` sweeps the focus range from far to near in a coarse pass, then a fine pass around
-the best stop, lands on the sharpest value using the homing move, checks the result and locks it
-(auto focus off). The camera then stops hunting, which is what you want for a fixed subject such as a
+the best stop, then lands by coming down one step at a time and stays on the first stop within 10% of
+the fine peak (after a miss, 95% of the best landing seen), and locks it (auto focus off). With nothing to focus on (screen off, lens covered) it
+stops with an error instead of locking a soft picture. The camera then stops hunting, which is what you want for a fixed subject such as a
 desk, a document or a screen.
 
 It needs a sharpness number at each stop. By default it runs `kiyo-sharp`, which grabs a few frames and
@@ -403,11 +404,15 @@ pass any command that prints one number (bigger = sharper):
 kiyoctl autofocus --score "python3 my_sharpness.py"
 ```
 
-## Filming a screen
+## Filming a screen (Screen Focus Memory)
+
+<p align="center"><img src="docs/img/kiyo-screen-focus.jpg" alt="Razer Kiyo photo of a laptop screen, sharp after kiyoctl preset screen" width="100%"><br><sub>Real capture: a Razer Kiyo filming a laptop screen right after <code>kiyoctl preset screen</code> (saved focus 198, back in 3 s). Desktop labels pixelated for privacy.</sub></p>
 
 Auto exposure turns bright text on a screen into a glow. `kiyoctl preset screen` switches to a short
 manual exposure and turns auto focus off, so the picture stops pumping when the screen content changes.
-Then run `kiyoctl autofocus` once. If colors drift, fix the white balance too:
+Then run `kiyoctl autofocus` once and `kiyoctl preset screen save`: from then on `kiyoctl preset screen`
+puts that exact sharp focus back (`kiyoctl preset screen fresh` starts over).
+In Kiyo Studio the same two steps are buttons: EFFECTS → PRESETS → Screen Focus Memory (SAVE / LOAD SCREEN FOCUS). If colors drift, fix the white balance too:
 `kiyoctl set auto-white-balance-temp 0` and `kiyoctl set white-balance-temp 4600`.
 Turn the ring light off (it is a physical dial on the camera; software cannot switch it) to avoid a glare ring.
 
