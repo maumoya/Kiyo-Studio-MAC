@@ -33,7 +33,7 @@
 
 # kiyoctl: Razer Kiyo driver and camera settings for Mac
 
-**Versions available:** **Mac** (this repo) · [Windows](https://github.com/maumoya/Kiyo-Studio-WIN) (in development) · iOS (coming soon) · [Website](https://maumoya.github.io/Kiyo-Studio-MAC/)
+**Versions available:** **Mac** (this repo) · [Windows](https://github.com/maumoya/Kiyo-Studio-WIN) (in development) · iOS (coming soon) · [Website](https://maumoya.github.io/Kiyo-Studio-MAC/) · [All features (Mac + Windows)](https://claude.ai/artifact/CbgLqDQTNU7mcRVJZ5XCSH)
 
 The missing **Razer Kiyo Mac driver** software: camera controls for the **Razer Kiyo webcam** on macOS
 (MacBook, iMac, Mac mini, Apple Silicon and Intel): focus, exposure, white balance, zoom and the rest.
@@ -335,6 +335,7 @@ Signing needs your own Apple team ID (set it in your environment; it is never st
 
 | Version | What you get |
 |---|---|
+| Web page | **Website refresh**: HD logo and an **All features** link in the top menu, a green *Want your own driver? Reach out* line, the same sections on the Mac and Windows pages (in real life, app, kiyoctl, FAQ), a plain versions line (Mac · Windows · iOS coming soon) and a small easter egg for Razer. Page only: app code changed: 0 lines |
 | Unreleased | **GAMER**: chip in the header, APP tab card, ⌃⌥G or `kiyoctl gamer on` / `off`; while a game is in front your other background apps run at low priority and go back when it ends (sweep 975 → 9 ms, rescan 11 → 0.24 ms, 0 cost while off; security tools, VISION and Kiyo never lowered) |
 | Plan | **GAMER setting (plan)**: one switch that lowers your other background apps while a game runs and restores them when it ends; never touches system or security apps (VISION Guardian, XProtect) or Kiyo itself; budget under 0.3% of one core and 2 MB; ships only if a measured run gains 3% or more FPS. See [GAMER-PLAN](docs/GAMER-PLAN.md). The full Gamer and Dev profiles belong to the FrostPRO 6000 cooler driver |
 | Unreleased | Same look on Mac and Windows: tab dividers (0 → 5) so all six tab names read clearly; COACH has START / REPEAT buttons like Windows (buttons with the coach off: 0 → 2) |
