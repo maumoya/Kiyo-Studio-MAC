@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Web page (`docs/index.html`): HD logo and an All features link in the top menu, a green "Want your own driver? Reach out" line, Mac and Windows pages now have the same sections (in real life, app, kiyoctl, FAQ; sections each page was missing: 2 → 0), one versions line format on both, search keywords and a Razer easter egg (Konami code). App code changed: 0 lines.
 - Plan: GAMER setting (`docs/GAMER-PLAN.md`), plan only, no app code. Covers how a running game is detected, what gets lowered (`PRIO_DARWIN_BG`, as `taskpolicy -b`), the never list (system, security, Kiyo), safety (easy off, restore on exit, crash journal), the overhead budget (off: 0; game running: < 0.3% of one core, < 2 MB) and the keep-or-cut rule (ship only at +3% FPS or better). App code changed: 0 lines.
 
 - Same look as Kiyo Studio for Windows: the six main tabs now have a thin divider between them and tighter letter spacing (tracking 1.3 → 0.6, 10.5 pt), so neighbouring names no longer run together ("CAMERA EFFECTS"); dividers 0 → 5. COACH gets the Windows START / REPEAT buttons, always in view above the BIOS / MAC / WINDOWS / INSTALLER picker (START turns into STOP while coaching; REPEAT says the current step again). Coach buttons with the coach off: 0 → 2; the old SAY IT AGAIN button (shown only while on) is now REPEAT.
