@@ -37,6 +37,8 @@ final class LayoutModel: ObservableObject {
     static let defaultTabs = ["CAMERA", "EFFECTS", "STYLE", "COACH", "CHECK", "APP"]
     static let pinCap = 10
     private static let key = "kiyo.layout.v1"
+    /// One layout for the whole app: Studio draws the pins, the menu-bar right-click lists them.
+    static let shared = LayoutModel()
 
     @Published var tabOrder: [String] = LayoutModel.defaultTabs
     @Published var tabNames: [String: String] = [:]
@@ -397,4 +399,71 @@ private struct SubDrop: DropDelegate {
     }
     func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
     func performDrop(info: DropInfo) -> Bool { dragging = nil; return true }
+}
+
+// MARK: - Pinnable switches (shared by the preview chips and the menu-bar favorites menu)
+
+extension StudioModel {
+    /// On/off state of a pinnable switch, or nil when `id` is not a switch pin.
+    func switchOn(_ id: String) -> Bool? {
+        switch id {
+        case "sw:MIRROR": return fx.mirror
+        case "sw:EYE CONTACT": return fx.eyes
+        case "sw:FOLLOW ME": return fx.frame
+        case "sw:BLUR": return fx.bg == "blur"
+        case "sw:SCREEN COACH": return coach.on
+        default: return nil
+        }
+    }
+
+    /// Flip a pinnable switch: one click turns the effect on or off.
+    func flipSwitch(_ id: String) {
+        switch id {
+        case "sw:MIRROR": fx.mirror.toggle()
+        case "sw:EYE CONTACT": fx.eyes.toggle()
+        case "sw:FOLLOW ME": fx.frame.toggle()
+        case "sw:BLUR": fx.bg = fx.bg == "blur" ? "none" : "blur"
+        case "sw:SCREEN COACH": coach.on ? stopCoach() : startCoach(); tab = "COACH"
+        default: break
+        }
+    }
+}
+
+// MARK: - Installed parts: UPDATE, REMOVE and UNINSTALL per item
+
+struct PartsPanel: View {
+    @ObservedObject var m: StudioModel
+
+    var body: some View {
+        VStack(spacing: 8) {
+            row("Kiyo Pro camera", m.extStatus) {
+                Button("UPDATE") { m.onInstall() }.buttonStyle(OutlineButtonStyle())
+                    .help("Install this build's camera over the one macOS has now")
+                Button("REMOVE") { m.onRemove() }.buttonStyle(OutlineButtonStyle(color: Theme.danger))
+                    .help("Ask macOS to remove the Kiyo Pro camera; the app and your profiles stay")
+            }
+            row("Kiyo Studio app", "version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?")") {
+                Button("UPDATE") { m.checkUpdate() }.buttonStyle(OutlineButtonStyle())
+                    .help("Check GitHub for a newer release")
+            }
+            row("Launch at login", m.launchAtLogin ? "on" : "off") {
+                Button("REMOVE") { m.toggleLogin(false) }.buttonStyle(OutlineButtonStyle(color: Theme.danger))
+                    .disabled(!m.launchAtLogin)
+            }
+            row("Everything", "camera, settings, profiles, pictures, logs and the app") {
+                Button("UNINSTALL ALL") { m.onUninstall() }.buttonStyle(OutlineButtonStyle(color: Theme.danger))
+            }
+        }
+    }
+
+    private func row<B: View>(_ title: String, _ detail: String, @ViewBuilder _ buttons: () -> B) -> some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.text)
+                Text(detail).font(.system(size: 10)).foregroundStyle(Theme.secondary).lineLimit(1)
+            }
+            Spacer()
+            buttons()
+        }
+    }
 }
