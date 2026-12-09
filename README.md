@@ -335,6 +335,7 @@ Signing needs your own Apple team ID (set it in your environment; it is never st
 
 | Version | What you get |
 |---|---|
+| Unreleased | Same look on Mac and Windows: tab dividers (0 → 5) so all six tab names read clearly; COACH has START / REPEAT buttons like Windows (buttons with the coach off: 0 → 2) |
 | 0.5.1 | Autofocus ignores glare: `kiyo-sharp` leaves out blown-out spots (lamps, windows, ring-light reflections), so the focus peak follows you, not the glare; bright thin text (a BIOS screen) still counts, only big blobs are glare (live BIOS sweep: peak 220 blurry → 200 sharp; drawn scene: peak moved from glare stop 6 to subject stop 2, subject 49.8x the glare stop; `make test-sharp`) |
 | 0.5.1 | CHECK bench (`extras/check-bench/app.sh`) quits only the app copy it launched, by PID; your open Kiyo Studio keeps running |
 | 0.5.1 | CHECK bench copy skips the camera auto-upgrade and update check, so it never updates your installed Kiyo Pro camera |

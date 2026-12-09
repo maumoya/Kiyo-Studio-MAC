@@ -186,8 +186,10 @@ struct ArrangeableTabBar: View {
     @State private var dragging: String?
 
     var body: some View {
-        HStack(spacing: 3) {
-            ForEach(layout.tabOrder, id: \.self) { id in
+        HStack(spacing: 2) {
+            ForEach(Array(layout.tabOrder.enumerated()), id: \.element) { i, id in
+                // A thin divider between tabs so neighbours never read as one label ("CAMERA EFFECTS").
+                if i > 0 { Rectangle().fill(Theme.border).frame(width: 1, height: 14) }
                 tab(id)
                     .onDrag(if: layout.editing) { dragging = id; return NSItemProvider(object: id as NSString) }
                     .onDrop(of: [.text], delegate: TabDrop(target: id, dragging: $dragging, layout: layout, enabled: layout.editing))
@@ -210,8 +212,8 @@ struct ArrangeableTabBar: View {
                         .background(RoundedRectangle(cornerRadius: 3).fill(Theme.canvas))
                         .overlay(RoundedRectangle(cornerRadius: 3).stroke(Theme.neon.opacity(0.4)))
                 } else {
-                    Text(layout.displayName(id)).font(.system(size: 11, weight: .bold)).tracking(1.3)
-                        .lineLimit(1).minimumScaleFactor(0.7)
+                    Text(layout.displayName(id)).font(.system(size: 10.5, weight: .bold)).tracking(0.6)
+                        .lineLimit(1).minimumScaleFactor(0.75).padding(.horizontal, 2)
                 }
                 Rectangle().fill(on && !layout.editing ? Theme.neon : .clear).frame(height: 2)
                     .shadow(color: Theme.neon, radius: on && !layout.editing ? 5 : 0)
