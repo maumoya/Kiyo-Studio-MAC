@@ -1184,7 +1184,7 @@ struct ActiveChip: View {
         }
         .padding(.leading, 9).padding(.trailing, 5).padding(.vertical, 4)
         .background(Theme.canvas.opacity(0.8))
-        .overlay(AngularShape(cut: 4).stroke(Theme.neon.opacity(0.6)))
+        .overlay(ChamferedRect(cut: 4).stroke(Theme.neon.opacity(0.6)))
     }
 }
 
@@ -1232,7 +1232,7 @@ struct VersionPanel: View {
                             .font(.system(size: 9, weight: .bold, design: .monospaced))
                             .foregroundStyle(done ? Theme.neon : now ? Theme.text : Theme.secondary)
                             .padding(.horizontal, 6).padding(.vertical, 4)
-                            .overlay(AngularShape(cut: 3).stroke(done ? Theme.neon.opacity(0.6) : Theme.border))
+                            .overlay(ChamferedRect(cut: 3).stroke(done ? Theme.neon.opacity(0.6) : Theme.border))
                     }
                 }
             }
