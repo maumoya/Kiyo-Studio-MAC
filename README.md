@@ -335,9 +335,9 @@ Signing needs your own Apple team ID (set it in your environment; it is never st
 
 | Version | What you get |
 |---|---|
-| Unreleased | Autofocus ignores glare: `kiyo-sharp` leaves out blown-out spots (lamps, windows, ring-light reflections), so the focus peak follows you, not the glare; bright thin text (a BIOS screen) still counts, only big blobs are glare (live BIOS sweep: peak 220 blurry → 200 sharp; drawn scene: peak moved from glare stop 6 to subject stop 2, subject 49.8x the glare stop; `make test-sharp`) |
-| Unreleased | CHECK bench (`extras/check-bench/app.sh`) quits only the app copy it launched, by PID; your open Kiyo Studio keeps running |
-| Unreleased | CHECK bench copy skips the camera auto-upgrade and update check, so it never updates your installed Kiyo Pro camera |
+| 0.5.1 | Autofocus ignores glare: `kiyo-sharp` leaves out blown-out spots (lamps, windows, ring-light reflections), so the focus peak follows you, not the glare; bright thin text (a BIOS screen) still counts, only big blobs are glare (live BIOS sweep: peak 220 blurry → 200 sharp; drawn scene: peak moved from glare stop 6 to subject stop 2, subject 49.8x the glare stop; `make test-sharp`) |
+| 0.5.1 | CHECK bench (`extras/check-bench/app.sh`) quits only the app copy it launched, by PID; your open Kiyo Studio keeps running |
+| 0.5.1 | CHECK bench copy skips the camera auto-upgrade and update check, so it never updates your installed Kiyo Pro camera |
 | 0.5.0 build 21 | six main tabs with sub-tabs; STYLE frames, Nudge, wave, clap and confetti gestures, skin metrics; zoom presets menu, backups with RESTORE, USB 2 warning, Kiyo picker; `kiyoctl info`, `models`, `fov`, `pantilt`, `zoom-preset`, `razer` (35 of 35 [options](docs/PARITY-kiyo-control.md) matched) |
 | 0.5.0 | **CHECK** tab: a live AI to REAL scale for the other person's video in a call |
 | 0.4.1 | **CAMERA** tab: any camera as the source, a live camera test and a 5 s compare of every camera |
