@@ -27,6 +27,9 @@ jobs:
       - name: Glare-aware focus score on a drawn scene (sharp.h)
         run: make test-sharp CFLAGS="-O2 -Wall -Wextra -Werror"
 
+      - name: GAMER core lowers and restores test processes (gamer.c)
+        run: make test-gamer CFLAGS="-O2 -Wall -Wextra -Werror"
+
       - name: Checks that need no camera
         run: |
           set -eu

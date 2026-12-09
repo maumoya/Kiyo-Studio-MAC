@@ -502,6 +502,7 @@ struct StudioView: View {
                 .shadow(color: Theme.neon.opacity(0.6), radius: 6)
             Text("KIYO STUDIO").font(.system(size: 14, weight: .black)).tracking(3).foregroundStyle(Theme.text)
             statusPill(m.extStatus.uppercased(), active: m.extReady)
+            GamerChip()
             Spacer()
             if m.needsRestart {
                 Text("RESTART TO FINISH THE UPDATE").font(.system(size: 10, weight: .black)).foregroundStyle(.yellow)
@@ -1053,6 +1054,8 @@ struct StudioView: View {
                 }
             }
         }.onAppear { m.loadBackups() }
+        SectionHeader(title: "Gamer")
+        Card { GamerCard() }
         SectionHeader(title: "Installed parts")
         Card { PartsPanel(m: m) }
         SectionHeader(title: "Version")

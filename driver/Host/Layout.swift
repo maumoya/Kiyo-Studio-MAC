@@ -483,6 +483,7 @@ extension StudioModel {
         case "sw:BLUR": return fx.bg == "blur"
         case "sw:SCREEN COACH": return coach.on
         case "sw:TALK": return coach.voice
+        case "sw:GAMER": return Gamer.shared.on
         default: return nil
         }
     }
@@ -495,6 +496,7 @@ extension StudioModel {
         case "sw:BLUR": fx.bg = fx.bg == "blur" ? "none" : "blur"
         case "sw:SCREEN COACH": coach.on ? stopCoach() : startCoach(); tab = "COACH"
         case "sw:TALK": coach.voice.toggle()
+        case "sw:GAMER": Gamer.shared.toggle(via: "pin")
         default: break
         }
     }

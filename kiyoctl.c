@@ -29,6 +29,7 @@
 #include <string.h>
 #include <sys/file.h>
 #include "parse.h"
+#include "gamer.h"
 #include <sys/time.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -1318,6 +1319,11 @@ static int cmd_watch(int vid, int pid, const char *file) {
     profile_path(path, sizeof path, file);
     if (access(path, R_OK) != 0) fprintf(stderr, "kiyoctl: no saved settings at %s yet (run: kiyoctl save). Watching anyway.\n", path);
     w.vid = vid; w.pid = pid; w.file = path;
+    { /* GAMER: apps a crashed Kiyo Studio left lowered get put back at login */
+        char gj[1024];
+        gamer_home_path(gj, sizeof gj, GAMER_JOURNAL);
+        gamer_replay(gj);
+    }
     signal(SIGCHLD, SIG_IGN); /* no zombie children */
     IONotificationPortRef port = IONotificationPortCreate(DEFAULT_PORT);
     CFRunLoopAddSource(CFRunLoopGetCurrent(), IONotificationPortGetRunLoopSource(port), kCFRunLoopDefaultMode);
@@ -2139,6 +2145,54 @@ static int cmd_guard_main(int argc, char **argv) {
     return 2;
 }
 
+
+/* GAMER mode. The app does the work (it sees which app is in front); kiyoctl flips the switch
+   through ~/.kiyo-gamer plus a notification, reads the app's status file, and replays the journal
+   if the app died while background apps were lowered. Needs no camera, no admin rights. */
+static void gamer_print_file(const char *name, int full) {
+    char path[1024], line[512];
+    gamer_home_path(path, sizeof path, name);
+    FILE *f = fopen(path, "r");
+    if (!f) { printf("GAMER: %s (Kiyo Studio is not running)\n", "no status"); return; }
+    while (fgets(line, sizeof line, f)) {
+        if (!full && strncmp(line, "state ", 6) && strncmp(line, "lowered ", 8) && strncmp(line, "game ", 5)) continue;
+        fputs(line, stdout);
+    }
+    fclose(f);
+}
+
+static int cmd_gamer(int argc, char **argv) {
+    const char *sub = argc > 0 ? argv[0] : "status";
+    char path[1024];
+    if (!strcmp(sub, "on") || !strcmp(sub, "off")) {
+        gamer_home_path(path, sizeof path, GAMER_STATE);
+        int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0600);
+        if (fd < 0) { perror("kiyoctl: gamer"); return 1; }
+        if (write(fd, sub, strlen(sub)) < 0 || write(fd, "\n", 1) < 0) { close(fd); perror("kiyoctl: gamer"); return 1; }
+        close(fd);
+        CFStringRef msg = CFStringCreateWithCString(NULL, sub, kCFStringEncodingUTF8);
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDistributedCenter(), CFSTR(GAMER_NOTE), msg, NULL, true);
+        CFRelease(msg);
+        if (!strcmp(sub, "off")) { /* the app restores too; this covers an app that is not running */
+            gamer_home_path(path, sizeof path, GAMER_JOURNAL);
+            int r = gamer_replay(path);
+            if (r > 0) printf("restored %d app%s from the journal\n", r, r == 1 ? "" : "s");
+        }
+        printf("GAMER: %s\n", !strcmp(sub, "on") ? "ON" : "OFF");
+        return 0;
+    }
+    if (!strcmp(sub, "status")) { gamer_print_file(GAMER_STATUS, 0); return 0; }
+    if (!strcmp(sub, "stats")) { gamer_print_file(GAMER_STATUS, 1); return 0; }
+    if (!strcmp(sub, "restore")) {
+        gamer_home_path(path, sizeof path, GAMER_JOURNAL);
+        int r = gamer_replay(path);
+        printf("restored %d app%s\n", r < 0 ? 0 : r, r == 1 ? "" : "s");
+        return 0;
+    }
+    fprintf(stderr, "usage: kiyoctl gamer on|off|status|restore|stats\n");
+    return 2;
+}
+
 static void usage(void) {
     printf(
         "kiyoctl %s - control a Razer Kiyo (or any UVC webcam) on macOS\n\n"
@@ -2184,7 +2238,10 @@ static void usage(void) {
         "  kiyoctl allow [list]         which apps may use the Kiyo Pro camera (default: every app)\n"
         "  kiyoctl allow add|remove <id>  e.g. com.google.Chrome; others are refused the camera\n"
         "  kiyoctl allow off            every app may use it again\n"
-        "  kiyoctl verify <SHA256SUMS> [app]  check the installed Kiyo Studio against a release's hashes\n\n"
+        "  kiyoctl verify <SHA256SUMS> [app]  check the installed Kiyo Studio against a release's hashes\n"
+        "  kiyoctl gamer on|off         GAMER: Kiyo Studio lowers background apps while a game runs\n"
+        "  kiyoctl gamer status|stats   state, apps lowered now, sweep times (from Kiyo Studio)\n"
+        "  kiyoctl gamer restore        put back every app a crashed Kiyo Studio left lowered\n\n"
         "  -d <n | vid:pid>             pick a camera (default: a Razer Kiyo, else the first)\n\n"
         "Works while another app is using the camera. Changes no firmware.\n", VERSION);
 }
@@ -2201,6 +2258,7 @@ int main(int argc, char **argv) {
     if (!strcmp(cmd, "privacy")) return cmd_privacy(argc - a, argv + a);
     if (!strcmp(cmd, "allow")) return cmd_allow(argc - a, argv + a);
     if (!strcmp(cmd, "verify")) return cmd_verify(argc - a, argv + a);
+    if (!strcmp(cmd, "gamer")) return cmd_gamer(argc - a, argv + a);
 
     if (!strcmp(cmd, "models")) return cmd_models();
     if (!strcmp(cmd, "razer") && a < argc && !strcmp(argv[a], "--bytes")) {
