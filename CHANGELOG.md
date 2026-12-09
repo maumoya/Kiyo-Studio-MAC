@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Menu bar click model: click opens the mini preview (as before), double-click opens Kiyo Studio, right-click (or Control-click) shows only your pinned favorites with a check mark for switches that are on, Option-click shows the full menu. With no pins the menu says how to pin (right-click a switch in Studio > Pin to screen). Pinned switches (MIRROR, EYE CONTACT, FOLLOW ME, BLUR, SCREEN COACH) now flip from the menu and from the pin chips; tab and sub-tab pins open Studio there. Clicks to flip a pinned switch: about 4 (open Studio, tab, switch) → 2 (right-click, item).
+- Kiyo Studio: BLUR quick switch; APP tab **Installed parts** card: Kiyo Pro camera (UPDATE / REMOVE), app version (UPDATE = check now), launch at login (REMOVE), everything (UNINSTALL ALL).
+
 ## 0.5.1
 
 - Release 0.5.1: `kiyoctl --version` 0.4.0 → 0.5.1 (it lagged the app), app 0.5.0 build 28 → 0.5.1 build 29.
