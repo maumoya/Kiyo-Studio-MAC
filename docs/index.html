@@ -10,7 +10,7 @@
 <meta property="og:title" content="Kiyo Studio: Razer Kiyo driver and camera settings for Mac">
 <meta property="og:description" content="Focus, exposure, white balance and zoom for the Razer Kiyo on macOS. Free, MIT, no data collected.">
 <meta property="og:url" content="https://maumoya.github.io/Kiyo-Studio-MAC/">
-<meta property="og:image" content="https://maumoya.github.io/Kiyo-Studio-MAC/img/studio-camera.png">
+<meta property="og:image" content="https://maumoya.github.io/Kiyo-Studio-MAC/img/kiyo-studio-live.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#000000">
@@ -106,20 +106,18 @@ footer{font-size:14px;text-align:center;margin-top:96px;padding-top:28px;border-
 
 <h2>Measured, not promised</h2>
 <figure>
-  <img src="img/result-card.svg" alt="10 of 10 live checks pass on a Razer Kiyo; the focus move landed on target 3 of 3 times in 7.8 seconds; 15 camera controls; measured 2026-11-29">
-  <figcaption>Live checks on a Razer Kiyo (USB id 1532:0e03), macOS 27, Apple silicon. Full numbers in the <a href="https://github.com/maumoya/Kiyo-Studio-MAC#results-measured-2026-11-29">README</a>.</figcaption>
+  <img src="img/result-card.svg" alt="Mac suite: 10 of 10 live checks pass on a Razer Kiyo; the focus move landed on target 3 of 3 times in 7.8 seconds; 15 camera controls; 0 drivers or admin rights kiyoctl needs; measured 2026-11-29">
+  <figcaption>Mac suite (<code>make test</code>): 10 checks &middot; Windows suite (<code>test.ps1</code>): 9 checks. Each OS runs its own test list, so the totals differ; every number is measured, none is rounded up. Live checks on a Razer Kiyo (USB id 1532:0e03), macOS 27, Apple silicon. Full numbers in the <a href="https://github.com/maumoya/Kiyo-Studio-MAC#results-measured-2026-11-29">README</a>.</figcaption>
 </figure>
 
 <h2 id="features">What the app does</h2>
 <div class="rows">
-  <div class="row"><figure><img src="img/studio-camera.png" alt="Kiyo Studio CAMERA tab: pick the physical camera that feeds the virtual camera" loading="lazy"></figure>
-    <div><h3>Your camera, upgraded for every app</h3><p>Kiyo Studio adds a virtual camera that Zoom, Teams, Meet, FaceTime, OBS and Chrome can pick. Choose any physical camera as its source; the effects run on your Mac.</p><p>Background blur, portrait bokeh, colour looks from your own <code>.cube</code> LUT files, frame overlays and presets.</p><a class="more" href="#install">Get started &rsaquo;</a></div></div>
-  <div class="row"><figure><img src="img/studio-test.png" alt="Kiyo Studio Test tab on a Razer Kiyo: 30 fps, 0 drops, 1920x1080 and a quality score" loading="lazy"></figure>
-    <div><h3>Full control, measured live</h3><p>Focus, exposure, gain, white balance, zoom and every other UVC control, even while another app uses the camera. The Test tab shows live fps, dropped frames and a quality score.</p><a class="more" href="#install">Get started &rsaquo;</a></div></div>
-  <div class="row"><figure><img src="img/studio-check.png" alt="Kiyo Studio CHECK tab: pick a call window and run an analysis" loading="lazy"></figure>
-    <div><h3>Check who is on the call</h3><p>The Check tab looks at a face in a call window (skin pulse, blinks, blend seams, lighting) and gives a live score. It runs on the Mac only and is a heuristic, never proof.</p><a class="more" href="#faq">Learn more &rsaquo;</a></div></div>
+  <div class="row"><figure><img src="img/studio-win-fx.jpg" alt="Real screenshot of Kiyo Studio on Windows 11: Mauricio Alonso Moya Tapia live on a Razer Kiyo with the crown skin and a peace gesture firing stars, next to the RAZER KIYO controls (auto focus, white balance, exposure, brightness, contrast, saturation, sharpness, gain)" loading="lazy"></figure>
+    <div><h3>Effects and every control, live</h3><p>Background blur, scenes, eye contact, skins, gestures and try-on looks, with focus, exposure, gain, white balance, zoom and every other UVC control beside the picture. Save, revert and reset profiles.</p><p>Pick the "Kiyo Studio" (Windows) or "Kiyo Pro" (Mac) camera in Zoom, Teams, Meet or OBS. The effects run on your computer.</p><a class="more" href="#install">Get started &rsaquo;</a></div></div>
+  <div class="row"><figure><img src="img/kiyo-studio-skin-metrics.jpg" alt="Real screenshot of Kiyo Studio on a Mac: Mauricio Alonso Moya Tapia live on a Razer Kiyo with a face box, the STYLE tab on ANALYSIS, Skin View set to Even and Skin Metrics showing look age 36, texture 10, fine lines 8, red spots 3" loading="lazy"></figure>
+    <div><h3>Skin view and the Check tab</h3><p>Skin View lights up texture or previews an even finish; Skin Metrics gives cosmetic estimates for fun, never medical advice. The CHECK tab scores a face in a call window (a heuristic, never proof).</p><a class="more" href="#faq">Learn more &rsaquo;</a></div></div>
 </div>
-<p class="badges" style="margin-top:28px">Real app screenshots; the picture area is a drawn demo picture, never a camera frame.</p>
+<p class="badges" style="margin-top:28px">Real, unedited Kiyo Studio screenshots on a Razer Kiyo: the first on Windows 11 (2026-12-08), the second on a Mac (2026-12-05). Both apps have the same features.</p>
 
 <h2 id="kiyoctl">What kiyoctl does</h2>
 <div class="rows">
