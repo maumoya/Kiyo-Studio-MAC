@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.5.1
+
+- Release 0.5.1: `kiyoctl --version` 0.4.0 → 0.5.1 (it lagged the app), app 0.5.0 build 28 → 0.5.1 build 29.
+
 - Kiyo Studio: EFFECTS → PRESETS has a Screen Focus Memory row (SAVE / LOAD SCREEN FOCUS, running `kiyoctl preset screen save` / `kiyoctl preset screen`); UNINSTALL ALL now also removes `~/.kiyoctl-screen`.
 - README: "Screen Focus Memory" section name and a real Kiyo photo of a laptop screen taken right after `kiyoctl preset screen` (desktop labels pixelated).
 - `kiyoctl preset screen save` keeps the sharp screen settings (exposure and the focus autofocus found) in `~/.kiyoctl-screen`; `kiyoctl preset screen` then loads them instead of starting from a guess (`fresh` ignores them). Live: sharpness 152 before, 9.5 after a reset to defaults, 148 to 152 after `preset screen` (focus 198 back in 3 s, no 42 s autofocus).
