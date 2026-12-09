@@ -343,6 +343,7 @@ Signing needs your own Apple team ID (set it in your environment; it is never st
 | 0.4.1 | **CAMERA** tab: any camera as the source, a live camera test and a 5 s compare of every camera |
 | 0.4.0 | **STYLE** tab (characters, try-on, skin view), camera scan, Use in calls, Fast or Best quality |
 | 0.4 Guard | kill switch, app allow-list, bypass warning, tamper-evident camera log, signed releases with `kiyoctl verify`, terms before install, **UNINSTALL ALL** |
+| next | pin any feature: right-click any switch or background > Pin to screen (5 → 22 pinnable features); one pin row with a hover guide replaces the quick-switch row (4 → 3 rows over the picture) |
 | next | menu bar clicks: click = mini preview, double-click = Studio, right-click = your pinned favorites (a pinned switch flips in 2 clicks: right-click, then the item; was about 4: open Studio, pick the tab, find the switch), Option-click = full menu; BLUR quick switch; APP tab **Installed parts** card with UPDATE, REMOVE and UNINSTALL ALL per item |
 | next | daily update check with an off switch; one-line `scripts/install.sh`; the camera pill shows the real Kiyo Pro camera state (ON, STARTING, NEEDS APPROVAL, RESTART NEEDED, NOT INSTALLED) and refreshes every 5 s |
 

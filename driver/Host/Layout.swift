@@ -19,6 +19,7 @@ private struct LayoutState: Codable {
     var pins: [Pin] = []
     var subOrder: [String: [String]] = [:]            // tab id → custom order of its area ids
     var subNames: [String: [String: String]] = [:]    // tab id → (area id → custom name)
+    var seeded = false                                 // default pins added once (old installs too)
 
     init() {}
     // Decode each field with a fallback, so an older saved layout (no sub-tab fields) still loads
@@ -30,12 +31,21 @@ private struct LayoutState: Codable {
         pins = (try? c.decodeIfPresent([Pin].self, forKey: .pins)) ?? nil ?? []
         subOrder = (try? c.decodeIfPresent([String: [String]].self, forKey: .subOrder)) ?? nil ?? [:]
         subNames = (try? c.decodeIfPresent([String: [String: String]].self, forKey: .subNames)) ?? nil ?? [:]
+        seeded = (try? c.decodeIfPresent(Bool.self, forKey: .seeded)) ?? nil ?? false
     }
 }
 
 final class LayoutModel: ObservableObject {
     static let defaultTabs = ["CAMERA", "EFFECTS", "STYLE", "COACH", "CHECK", "APP"]
     static let pinCap = 10
+    /// The quick-access features every install starts with. They are ordinary pins: unpin any of them.
+    static let defaultPins: [Pin] = [
+        Pin(id: "sw:MIRROR", label: "MIRROR", icon: "arrow.left.and.right.righttriangle.left.righttriangle.right"),
+        Pin(id: "sw:EYE CONTACT", label: "EYE CONTACT", icon: "eye"),
+        Pin(id: "sw:FOLLOW ME", label: "FOLLOW ME", icon: "person.crop.square.badge.camera"),
+        Pin(id: "sw:BLUR", label: "BLUR", icon: "aqi.medium"),
+        Pin(id: "sw:SCREEN COACH", label: "SCREEN COACH", icon: "graduationcap"),
+    ]
     private static let key = "kiyo.layout.v1"
     /// One layout for the whole app: Studio draws the pins, the menu-bar right-click lists them.
     static let shared = LayoutModel()
@@ -48,6 +58,7 @@ final class LayoutModel: ObservableObject {
     @Published var editing = false      // not persisted: the ARRANGE mode toggle
 
     init() {
+        var seeded = false
         if let data = UserDefaults.standard.data(forKey: Self.key),
            let s = try? JSONDecoder().decode(LayoutState.self, from: data) {
             // Reconcile order against the canonical list: keep known tabs in the saved order,
@@ -59,13 +70,21 @@ final class LayoutModel: ObservableObject {
             pins = Array(s.pins.prefix(Self.pinCap))
             subOrder = s.subOrder
             subNames = s.subNames
+            seeded = s.seeded
+        }
+        // One row on the picture: the old fixed quick switches become default pins, once, ahead of
+        // anything the user pinned before (no duplicates, cap kept).
+        if !seeded {
+            let mine = pins.filter { p in !Self.defaultPins.contains { $0.id == p.id } }
+            pins = Array((Self.defaultPins + mine).prefix(Self.pinCap))
+            save()
         }
     }
 
     private func save() {
         var s = LayoutState()
         s.tabOrder = tabOrder; s.tabNames = tabNames; s.pins = pins
-        s.subOrder = subOrder; s.subNames = subNames
+        s.subOrder = subOrder; s.subNames = subNames; s.seeded = true
         if let data = try? JSONEncoder().encode(s) { UserDefaults.standard.set(data, forKey: Self.key) }
     }
 
@@ -150,7 +169,7 @@ final class LayoutModel: ObservableObject {
     func resetLayout() {
         tabOrder = Self.defaultTabs
         tabNames = [:]
-        pins = []
+        pins = Self.defaultPins
         subOrder = [:]
         subNames = [:]
         save()
@@ -238,40 +257,81 @@ private struct TabDrop: DropDelegate {
 
 // MARK: - Pinned strip on the screen
 
-/// The quick-access strip of pinned features, shown over the preview. Click to reach a feature;
-/// the tiny X unpins it.
+/// One row on the picture: a pin badge (hover explains pinning), then every pinned feature,
+/// the defaults first. Click a chip to turn it on/off or open it; the X or right-click unpins.
 struct PinStrip: View {
     @ObservedObject var layout: LayoutModel
     let isOn: (Pin) -> Bool
     let activate: (Pin) -> Void
+    @State private var showHelp = false
 
     var body: some View {
-        if !layout.pins.isEmpty {
+        HStack(spacing: 6) {
+            Image(systemName: "pin.fill").font(.system(size: 11, weight: .black))
+                .foregroundStyle(Theme.neon)
+                .frame(width: 26, height: 24)
+                .background(Theme.canvas.opacity(0.8))
+                .clipShape(RoundedRectangle(cornerRadius: 5))
+                .overlay(RoundedRectangle(cornerRadius: 5).stroke(Theme.neon.opacity(0.6)))
+                .onHover { showHelp = $0 }
+                .popover(isPresented: $showHelp, arrowEdge: .bottom) { PinHelp() }
+                .accessibilityLabel("How pinning works")
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
-                    ForEach(layout.pins) { pin in
-                        let on = isOn(pin)
-                        HStack(spacing: 5) {
-                            Button { activate(pin) } label: {
-                                HStack(spacing: 5) {
-                                    Image(systemName: pin.icon).font(.system(size: 10, weight: .bold))
-                                    Text(pin.label.uppercased()).font(.system(size: 9, weight: .black)).tracking(0.6)
-                                        .lineLimit(1).fixedSize()
-                                }
-                                .foregroundStyle(on ? Color.black : Theme.text)
-                            }.buttonStyle(.plain)
-                            Button { layout.unpin(pin.id) } label: {
-                                Image(systemName: "xmark").font(.system(size: 7, weight: .black))
-                                    .foregroundStyle(on ? Color.black.opacity(0.7) : Theme.secondary)
-                                    .frame(width: 12, height: 12).contentShape(Rectangle())
-                            }.buttonStyle(.plain).help("Unpin")
-                        }
-                        .padding(.horizontal, 8).padding(.vertical, 5)
-                        .background(on ? Theme.neon : Theme.canvas.opacity(0.8))
-                        .clipShape(RoundedRectangle(cornerRadius: 5))
-                        .overlay(RoundedRectangle(cornerRadius: 5).stroke(on ? Theme.neon : Theme.border))
+                    ForEach(layout.pins) { pin in chip(pin) }
+                    if layout.pins.isEmpty {
+                        Text("RIGHT-CLICK ANY SWITCH > PIN TO SCREEN").font(.system(size: 9, weight: .black))
+                            .tracking(0.6).foregroundStyle(Theme.secondary)
                     }
                 }
+            }
+        }
+    }
+
+    func chip(_ pin: Pin) -> some View {
+        let on = isOn(pin)
+        return HStack(spacing: 5) {
+            Button { activate(pin) } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: pin.icon).font(.system(size: 10, weight: .bold))
+                    Text(pin.label.uppercased()).font(.system(size: 9, weight: .black)).tracking(0.6)
+                        .lineLimit(1).fixedSize()
+                }
+                .foregroundStyle(on ? Color.black : Theme.text)
+            }.buttonStyle(.plain)
+            Button { layout.unpin(pin.id) } label: {
+                Image(systemName: "xmark").font(.system(size: 7, weight: .black))
+                    .foregroundStyle(on ? Color.black.opacity(0.7) : Theme.secondary)
+                    .frame(width: 12, height: 12).contentShape(Rectangle())
+            }.buttonStyle(.plain).help("Unpin")
+        }
+        .padding(.horizontal, 8).padding(.vertical, 5)
+        .background(on ? Theme.neon : Theme.canvas.opacity(0.8))
+        .clipShape(RoundedRectangle(cornerRadius: 5))
+        .overlay(RoundedRectangle(cornerRadius: 5).stroke(on ? Theme.neon : Theme.border))
+        .contextMenu { Button("Unpin from screen") { layout.unpin(pin.id) } }
+        .help(on ? "On: click to turn off" : "Off: click to turn on")
+    }
+}
+
+/// The hover card on the pin badge: how pinning works, in four steps.
+struct PinHelp: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text("PINNED FEATURES").font(.system(size: 10, weight: .black)).tracking(0.8)
+            row("pin", "Pin", "Right-click any switch, tab or area > Pin to screen (up to \(LayoutModel.pinCap))")
+            row("power", "Turn on", "Click a chip: it turns green")
+            row("power.circle", "Turn off", "Click a green chip again")
+            row("pin.slash", "Unpin", "Click its X, or right-click > Unpin from screen")
+        }
+        .padding(12).frame(width: 300)
+    }
+    func row(_ icon: String, _ title: String, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: icon).frame(width: 14)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.system(size: 10, weight: .bold))
+                Text(text).font(.system(size: 10)).foregroundStyle(.secondary)
             }
         }
     }
@@ -404,28 +464,58 @@ private struct SubDrop: DropDelegate {
 // MARK: - Pinnable switches (shared by the preview chips and the menu-bar favorites menu)
 
 extension StudioModel {
+    /// Every effect switch that can be pinned, by pin id. Any ToggleRow given one of these ids gets
+    /// "Pin to screen" on right-click; the pin then works from the picture and the menu bar.
+    static let fxPins: [String: WritableKeyPath<FXSettings, Bool>] = [
+        "sw:MIRROR": \.mirror, "sw:EYE CONTACT": \.eyes, "sw:FOLLOW ME": \.frame,
+        "sw:DETECTION": \.debug, "sw:SKIN METRICS": \.skinMetrics,
+        "sw:HEART HANDS": \.hearts, "sw:THUMBS UP": \.thumbs, "sw:PEACE": \.peace, "sw:ROCK ON": \.rock,
+        "sw:POUT": \.tears, "sw:WAVE": \.wave, "sw:CLAP": \.clap, "sw:CONFETTI": \.confetti,
+    ]
+
     /// On/off state of a pinnable switch, or nil when `id` is not a switch pin.
     func switchOn(_ id: String) -> Bool? {
+        if let kp = Self.fxPins[id] { return fx[keyPath: kp] }
+        if id.hasPrefix("bg:") { return fx.bg == String(id.dropFirst(3)) }
         switch id {
-        case "sw:MIRROR": return fx.mirror
-        case "sw:EYE CONTACT": return fx.eyes
-        case "sw:FOLLOW ME": return fx.frame
         case "sw:BLUR": return fx.bg == "blur"
         case "sw:SCREEN COACH": return coach.on
+        case "sw:TALK": return coach.voice
         default: return nil
         }
     }
 
     /// Flip a pinnable switch: one click turns the effect on or off.
     func flipSwitch(_ id: String) {
+        if let kp = Self.fxPins[id] { fx[keyPath: kp].toggle(); return }
+        if id.hasPrefix("bg:") { let b = String(id.dropFirst(3)); fx.bg = fx.bg == b ? "none" : b; return }
         switch id {
-        case "sw:MIRROR": fx.mirror.toggle()
-        case "sw:EYE CONTACT": fx.eyes.toggle()
-        case "sw:FOLLOW ME": fx.frame.toggle()
         case "sw:BLUR": fx.bg = fx.bg == "blur" ? "none" : "blur"
         case "sw:SCREEN COACH": coach.on ? stopCoach() : startCoach(); tab = "COACH"
+        case "sw:TALK": coach.voice.toggle()
         default: break
         }
+    }
+}
+
+// MARK: - Right-click "Pin to screen" on any single feature
+
+/// Adds "Pin to screen" / "Unpin from screen" to a feature's right-click menu.
+struct PinMenu: ViewModifier {
+    @ObservedObject var layout = LayoutModel.shared
+    let pin: Pin
+    func body(content: Content) -> some View {
+        content.contextMenu {
+            Button(layout.isPinned(pin.id) ? "Unpin from screen" : "Pin to screen") {
+                if !layout.togglePin(pin) { NSSound.beep() }
+            }
+        }
+    }
+}
+
+extension View {
+    func pinMenu(_ id: String, _ label: String, _ icon: String) -> some View {
+        modifier(PinMenu(pin: Pin(id: id, label: label, icon: icon)))
     }
 }
 

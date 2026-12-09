@@ -552,7 +552,6 @@ struct StudioView: View {
                     if let g = m.live["gesture"] as? String, !g.isEmpty { effectChip("GESTURE: \(g.uppercased())") }
                     if (m.live["crying"] as? Bool) == true { effectChip("POUT 😢") }
                 }
-                quickSwitches
                 PinStrip(layout: layout, isOn: pinOn, activate: pinActivate)
                 Spacer()
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -569,18 +568,6 @@ struct StudioView: View {
             .padding(18)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    /// One-click switches on the picture itself: Mirror, Eye contact, Follow me, Coach.
-    var quickSwitches: some View {
-        HStack(spacing: 8) {
-            quick("MIRROR", "arrow.left.and.right.righttriangle.left.righttriangle.right", m.fx.mirror) { m.fx.mirror.toggle() }
-            quick("EYE CONTACT", "eye", m.fx.eyes) { m.fx.eyes.toggle() }
-            quick("FOLLOW ME", "person.crop.square.badge.camera", m.fx.frame) { m.fx.frame.toggle() }
-            quick("BLUR", "aqi.medium", m.fx.bg == "blur") { m.flipSwitch("sw:BLUR") }
-            quick("SCREEN COACH", "graduationcap", m.coach.on) { m.coach.on ? m.stopCoach() : m.startCoach(); m.tab = "COACH" }
-            Spacer()
-        }
     }
 
     // MARK: pinned features (right-click "Pin to screen" → quick-access strip)
@@ -615,28 +602,6 @@ struct StudioView: View {
         if pin.id.hasPrefix("tab:") { m.tab = String(pin.id.dropFirst(4)); return }
         if let (tab, area) = subParts(pin.id) { m.tab = tab; sub[tab] = area; return }
         m.flipSwitch(pin.id)
-    }
-
-    func quick(_ title: String, _ icon: String, _ on: Bool, _ act: @escaping () -> Void) -> some View {
-        let pid = "sw:\(title)"
-        return Button(action: act) {
-            HStack(spacing: 5) {
-                Image(systemName: icon).font(.system(size: 11, weight: .bold))
-                Text("\(title) \(on ? "ON" : "OFF")").font(.system(size: 10, weight: .black)).tracking(0.8)
-            }
-            .foregroundStyle(on ? Color.black : Theme.text)
-            .padding(.horizontal, 10).padding(.vertical, 6)
-            .background(on ? Theme.neon : Color.black.opacity(0.55))
-            .clipShape(RoundedRectangle(cornerRadius: 5))
-            .overlay(RoundedRectangle(cornerRadius: 5).stroke(on ? Theme.neon : Theme.border))
-        }
-        .contextMenu {
-            Button(layout.isPinned(pid) ? "Unpin from screen" : "Pin to screen") {
-                if !layout.togglePin(Pin(id: pid, label: title, icon: icon)) { NSSound.beep() }
-            }
-        }
-        .buttonStyle(.plain)
-        .help("Turn \(title.lowercased()) \(on ? "off" : "on")")
     }
 
     var sidebar: some View {
@@ -743,7 +708,7 @@ struct StudioView: View {
                 NeonSlider(title: "Warmth", value: $m.fx.warmth, range: -1...1, displayValue: String(format: "%+.2f", m.fx.warmth))
                 NeonSlider(title: "Tint", value: $m.fx.tint, range: -1...1, displayValue: String(format: "%+.2f", m.fx.tint))
                 NeonSlider(title: "Sharpen", value: $m.fx.sharpen, range: 0...2, displayValue: String(format: "%.2f", m.fx.sharpen))
-                ToggleRow(title: "Mirror", isOn: $m.fx.mirror)
+                ToggleRow(title: "Mirror", isOn: $m.fx.mirror, pin: "sw:MIRROR", icon: "arrow.left.and.right.righttriangle.left.righttriangle.right")
             }
         }
         SectionHeader(title: "Color LUT")
@@ -765,11 +730,11 @@ struct StudioView: View {
         SectionHeader(title: "Framing and eyes")
         Card {
             VStack(spacing: 12) {
-                ToggleRow(title: "Follow me", subtitle: "Keeps the main person centred and close", isOn: $m.fx.frame)
+                ToggleRow(title: "Follow me", subtitle: "Keeps the main person centred and close", isOn: $m.fx.frame, pin: "sw:FOLLOW ME", icon: "person.crop.square.badge.camera")
                 if m.fx.frame {
                     NeonSlider(title: "Close-up", value: $m.fx.frameZoom, range: 1...2.5, displayValue: String(format: "%.1f×", m.fx.frameZoom))
                 }
-                ToggleRow(title: "Eye contact (beta)", subtitle: "Looks into the lens while you read the screen", isOn: $m.fx.eyes)
+                ToggleRow(title: "Eye contact (beta)", subtitle: "Looks into the lens while you read the screen", isOn: $m.fx.eyes, pin: "sw:EYE CONTACT", icon: "eye")
                 if m.fx.eyes { NeonSlider(title: "Strength", value: $m.fx.eyeStrength, range: 0...1, displayValue: String(format: "%.0f%%", m.fx.eyeStrength * 100)) }
             }
         }
@@ -791,6 +756,7 @@ struct StudioView: View {
                         .frame(maxWidth: .infinity)
                     }
                 }.buttonStyle(.plain)
+                .pinMenu(b.0 == "blur" ? "sw:BLUR" : "bg:\(b.0)", b.0 == "blur" ? "BLUR" : "\(b.0.uppercased()) BG", b.1)
             }
         }
         if m.fx.bg == "blur" {
@@ -867,7 +833,7 @@ struct StudioView: View {
     static let styleSubs = ["MASKS", "FRAMES", "GESTURES", "ANALYSIS"]
     @ViewBuilder var styleTab: some View {
         let s = subBinding("STYLE", "MASKS")
-        Card { ToggleRow(title: "Detection", subtitle: "Shows the face box and gesture name on the picture", isOn: $m.fx.debug) }
+        Card { ToggleRow(title: "Detection", subtitle: "Shows the face box and gesture name on the picture", isOn: $m.fx.debug, pin: "sw:DETECTION", icon: "viewfinder") }
         ArrangeableSubTabBar(layout: layout, tab: "STYLE", defaults: Self.styleSubs, selection: s)
         switch s.wrappedValue {
         case "FRAMES": framesSection
@@ -967,7 +933,7 @@ struct StudioView: View {
                 Text("Texture lights up fine detail. Even previews a soft-focus finish.")
                     .font(.system(size: 10)).foregroundStyle(Theme.secondary)
                 ToggleRow(title: "Skin metrics", subtitle: "Cosmetic estimates from the picture; light and focus change them",
-                          isOn: $m.fx.skinMetrics)
+                          isOn: $m.fx.skinMetrics, pin: "sw:SKIN METRICS", icon: "chart.bar")
                 if m.fx.skinMetrics {
                     let sk = m.live["skin"] as? [String: Double] ?? [:]
                     if sk.isEmpty {
@@ -1022,14 +988,14 @@ struct StudioView: View {
         SectionHeader(title: "Gestures")
         Card {
             VStack(spacing: 10) {
-                ToggleRow(title: "🫶 Heart hands", subtitle: "Sends floating hearts", isOn: $m.fx.hearts)
-                ToggleRow(title: "👍 Thumbs up", subtitle: "Thumbs burst", isOn: $m.fx.thumbs)
-                ToggleRow(title: "✌️ Peace", subtitle: "Peace signs and sparkles", isOn: $m.fx.peace)
-                ToggleRow(title: "🤘 Rock on", subtitle: "Flames", isOn: $m.fx.rock)
-                ToggleRow(title: "🥺 Pout", subtitle: "A crying pout draws tears", isOn: $m.fx.tears)
-                ToggleRow(title: "👋 Wave", subtitle: "Swing an open hand side to side", isOn: $m.fx.wave)
-                ToggleRow(title: "👏 Clap", subtitle: "Bring both hands together", isOn: $m.fx.clap)
-                ToggleRow(title: "🎉 Confetti", subtitle: "Raise both open hands above your head", isOn: $m.fx.confetti)
+                ToggleRow(title: "🫶 Heart hands", subtitle: "Sends floating hearts", isOn: $m.fx.hearts, pin: "sw:HEART HANDS", icon: "heart")
+                ToggleRow(title: "👍 Thumbs up", subtitle: "Thumbs burst", isOn: $m.fx.thumbs, pin: "sw:THUMBS UP", icon: "hand.thumbsup")
+                ToggleRow(title: "✌️ Peace", subtitle: "Peace signs and sparkles", isOn: $m.fx.peace, pin: "sw:PEACE", icon: "hand.raised")
+                ToggleRow(title: "🤘 Rock on", subtitle: "Flames", isOn: $m.fx.rock, pin: "sw:ROCK ON", icon: "flame")
+                ToggleRow(title: "🥺 Pout", subtitle: "A crying pout draws tears", isOn: $m.fx.tears, pin: "sw:POUT", icon: "drop")
+                ToggleRow(title: "👋 Wave", subtitle: "Swing an open hand side to side", isOn: $m.fx.wave, pin: "sw:WAVE", icon: "hand.wave")
+                ToggleRow(title: "👏 Clap", subtitle: "Bring both hands together", isOn: $m.fx.clap, pin: "sw:CLAP", icon: "hands.clap")
+                ToggleRow(title: "🎉 Confetti", subtitle: "Raise both open hands above your head", isOn: $m.fx.confetti, pin: "sw:CONFETTI", icon: "party.popper")
             }
         }
     }
@@ -1141,8 +1107,8 @@ struct CoachTab: View {
             Card {
                 VStack(alignment: .leading, spacing: 10) {
                     ToggleRow(title: "Coach", subtitle: "Point the Kiyo at the screen you are updating", isOn: Binding(
-                        get: { c.on }, set: { $0 ? m.startCoach() : m.stopCoach() }))
-                    ToggleRow(title: "Talk", subtitle: "Says each step out loud", isOn: $c.voice)
+                        get: { c.on }, set: { $0 ? m.startCoach() : m.stopCoach() }), pin: "sw:SCREEN COACH", icon: "graduationcap")
+                    ToggleRow(title: "Talk", subtitle: "Says each step out loud", isOn: $c.voice, pin: "sw:TALK", icon: "speaker.wave.2")
                     Text("On-device AI reads the screen, says the next step and points at the key. It never presses keys or runs the update: you do every step.")
                         .font(.system(size: 10)).foregroundStyle(Theme.secondary)
                 }
