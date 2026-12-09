@@ -1113,6 +1113,14 @@ struct CoachTab: View {
                         .font(.system(size: 10)).foregroundStyle(Theme.secondary)
                 }
             }
+            // START / REPEAT, the same two buttons Windows Studio shows, always in view.
+            HStack(spacing: 8) {
+                Button(c.on ? "STOP" : "START") { c.on ? m.stopCoach() : m.startCoach() }
+                    .buttonStyle(OutlineButtonStyle()).help(c.on ? "Stop the screen coach" : "Start the screen coach")
+                Button("REPEAT") { c.repeatStep() }
+                    .buttonStyle(OutlineButtonStyle()).disabled(!c.on).opacity(c.on ? 1 : 0.4)
+                    .help("Say the current step again")
+            }
             SectionHeader(title: "What are you doing?")
             ChipPicker(items: Procedures.all.map(\.id), selection: $c.procedure)
             Card {
@@ -1130,7 +1138,6 @@ struct CoachTab: View {
                 }
             }
             if c.on {
-                Button("SAY IT AGAIN") { c.repeatStep() }.buttonStyle(OutlineButtonStyle())
                 SectionHeader(title: "Seen on screen")
                 Card {
                     VStack(alignment: .leading, spacing: 3) {
