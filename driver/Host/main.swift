@@ -18,6 +18,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate, OSSyste
     var popover: NSPopover?
     var privacyItem: NSMenuItem!
     var hotKey: EventHotKeyRef?
+    var gamerHotKey: EventHotKeyRef?
     var quitWhenDone = false
     var uninstalling = false
 
@@ -106,6 +107,8 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate, OSSyste
         statusItem.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         Controller.shared = self
         registerHotKey()
+        Gamer.trackFront()
+        Gamer.shared.start()
         showPrivacy(FXLink.read("kpv ") == "on")
         statusItem.isVisible = UserDefaults.standard.object(forKey: "ShowMenuBarIcon") as? Bool ?? true
     }
@@ -233,6 +236,8 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate, OSSyste
         showWindow()
     }
 
+    func applicationWillTerminate(_ n: Notification) { Gamer.shared.stop() }
+
     @objc func showFullMenu() { DispatchQueue.main.async { self.showMenu(self.statusMenu) } }
 
     func togglePrivacy(via: String) {
@@ -268,13 +273,21 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate, OSSyste
     /// Global hotkey Control-Option-Command-K. Carbon hot keys need no Accessibility permission and see no other keys.
     func registerHotKey() {
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
-            DispatchQueue.main.async { Controller.shared?.togglePrivacy(via: "hotkey") }
+        InstallEventHandler(GetApplicationEventTarget(), { _, ev, _ in
+            var hk = EventHotKeyID()
+            GetEventParameter(ev, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
+                              MemoryLayout<EventHotKeyID>.size, nil, &hk)
+            DispatchQueue.main.async {
+                if hk.id == 2 { Gamer.shared.toggle(via: "hotkey") } else { Controller.shared?.togglePrivacy(via: "hotkey") }
+            }
             return noErr
         }, 1, &spec, nil, nil)
         let id = EventHotKeyID(signature: OSType(0x4b59_4f4b) /* 'KYOK' */, id: 1)
         RegisterEventHotKey(UInt32(kVK_ANSI_K), UInt32(controlKey | optionKey | cmdKey), id,
                             GetApplicationEventTarget(), 0, &hotKey)
+        // GAMER on/off: Control-Option-G.
+        RegisterEventHotKey(UInt32(kVK_ANSI_G), UInt32(controlKey | optionKey),
+                            EventHotKeyID(signature: OSType(0x4b59_4f4b), id: 2), GetApplicationEventTarget(), 0, &gamerHotKey)
     }
 
     @objc func showWindow() { window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
