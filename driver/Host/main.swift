@@ -99,7 +99,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate, OSSyste
         menu.addItem(presets)
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Kiyo Studio", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        // Left click: quick popover (profiles + common sliders). Right or Control-click: this menu.
+        // Left click: quick popover. Double click: Studio. Right-click: favorites. Option-click: this menu.
         statusMenu = menu
         statusItem.button?.target = self
         statusItem.button?.action = #selector(statusClicked)
@@ -169,15 +169,15 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate, OSSyste
         return on ? "camera on" : "camera off"
     }
 
+    /// Menu-bar clicks. Left: quick popover. Double left: open Studio. Right or Control-click: your pinned
+    /// favorites, one click each. Option-click (left or right): the full menu.
     @objc func statusClicked() {
         let e = NSApp.currentEvent
-        if e?.type == .rightMouseUp || e?.modifierFlags.contains(.control) == true || model == nil {
-            popover?.performClose(nil)
-            statusItem.menu = statusMenu
-            statusItem.button?.performClick(nil)   // shows the menu
-            statusItem.menu = nil
-            return
+        if model == nil || e?.modifierFlags.contains(.option) == true { showMenu(statusMenu); return }
+        if e?.type == .rightMouseUp || e?.modifierFlags.contains(.control) == true {
+            showMenu(favoritesMenu()); return
         }
+        if (e?.clickCount ?? 1) >= 2 { popover?.performClose(nil); showWindow(); return }
         if let p = popover, p.isShown { p.performClose(nil); return }
         let p = popover ?? {
             let p = NSPopover()
@@ -192,6 +192,48 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate, OSSyste
         model.refreshHardware()
         if let b = statusItem.button { p.show(relativeTo: b.bounds, of: b, preferredEdge: .minY) }
     }
+
+    func showMenu(_ menu: NSMenu) {
+        popover?.performClose(nil)
+        statusItem.menu = menu
+        statusItem.button?.performClick(nil)   // shows the menu
+        statusItem.menu = nil
+    }
+
+    /// The right-click menu: only the features pinned in Studio, each with its on/off check.
+    func favoritesMenu() -> NSMenu {
+        let menu = NSMenu()
+        let pins = LayoutModel.shared.pins
+        if pins.isEmpty {
+            let hint = NSMenuItem(title: "No favorites yet: in Studio, right-click a switch > Pin to screen", action: nil, keyEquivalent: "")
+            hint.isEnabled = false
+            menu.addItem(hint)
+        }
+        for (i, pin) in pins.enumerated() {
+            let item = NSMenuItem(title: pin.label.capitalized, action: #selector(favoriteClicked(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = i
+            item.representedObject = pin.id
+            item.image = NSImage(systemSymbolName: pin.icon, accessibilityDescription: pin.label)
+            if let on = model.switchOn(pin.id) { item.state = on ? .on : .off }
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Open Kiyo Studio", action: #selector(showWindow), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "All options…  (Option-click)", action: #selector(showFullMenu), keyEquivalent: "").target = self
+        return menu
+    }
+
+    @objc func favoriteClicked(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        if model.switchOn(id) != nil { model.flipSwitch(id); return }
+        // A pinned tab or area: open Studio there.
+        if id.hasPrefix("tab:") { model.tab = String(id.dropFirst(4)) }
+        else if id.hasPrefix("sub:") { model.tab = String(id.dropFirst(4).split(separator: ":").first ?? "") }
+        showWindow()
+    }
+
+    @objc func showFullMenu() { DispatchQueue.main.async { self.showMenu(self.statusMenu) } }
 
     func togglePrivacy(via: String) {
         DispatchQueue.global(qos: .userInitiated).async {

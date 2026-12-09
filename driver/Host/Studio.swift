@@ -474,7 +474,7 @@ final class StudioModel: ObservableObject {
 struct StudioView: View {
     @ObservedObject var m: StudioModel
     @ObservedObject var preview: CamPreview
-    @StateObject private var layout = LayoutModel()
+    @ObservedObject private var layout = LayoutModel.shared
     @State private var sub: [String: String] = [:]
     @State private var allBackups = false
 
@@ -577,6 +577,7 @@ struct StudioView: View {
             quick("MIRROR", "arrow.left.and.right.righttriangle.left.righttriangle.right", m.fx.mirror) { m.fx.mirror.toggle() }
             quick("EYE CONTACT", "eye", m.fx.eyes) { m.fx.eyes.toggle() }
             quick("FOLLOW ME", "person.crop.square.badge.camera", m.fx.frame) { m.fx.frame.toggle() }
+            quick("BLUR", "aqi.medium", m.fx.bg == "blur") { m.flipSwitch("sw:BLUR") }
             quick("SCREEN COACH", "graduationcap", m.coach.on) { m.coach.on ? m.stopCoach() : m.startCoach(); m.tab = "COACH" }
             Spacer()
         }
@@ -606,26 +607,14 @@ struct StudioView: View {
     func pinOn(_ pin: Pin) -> Bool {
         if pin.id.hasPrefix("tab:") { return m.tab == String(pin.id.dropFirst(4)) }
         if let (tab, area) = subParts(pin.id) { return m.tab == tab && (sub[tab] ?? firstSub(tab)) == area }
-        switch pin.id {
-        case "sw:MIRROR": return m.fx.mirror
-        case "sw:EYE CONTACT": return m.fx.eyes
-        case "sw:FOLLOW ME": return m.fx.frame
-        case "sw:SCREEN COACH": return m.coach.on
-        default: return false
-        }
+        return m.switchOn(pin.id) ?? false
     }
 
     /// Run a pinned feature: jump to its tab, or flip its switch.
     func pinActivate(_ pin: Pin) {
         if pin.id.hasPrefix("tab:") { m.tab = String(pin.id.dropFirst(4)); return }
         if let (tab, area) = subParts(pin.id) { m.tab = tab; sub[tab] = area; return }
-        switch pin.id {
-        case "sw:MIRROR": m.fx.mirror.toggle()
-        case "sw:EYE CONTACT": m.fx.eyes.toggle()
-        case "sw:FOLLOW ME": m.fx.frame.toggle()
-        case "sw:SCREEN COACH": m.coach.on ? m.stopCoach() : m.startCoach(); m.tab = "COACH"
-        default: break
-        }
+        m.flipSwitch(pin.id)
     }
 
     func quick(_ title: String, _ icon: String, _ on: Bool, _ act: @escaping () -> Void) -> some View {
@@ -1098,6 +1087,8 @@ struct StudioView: View {
                 }
             }
         }.onAppear { m.loadBackups() }
+        SectionHeader(title: "Installed parts")
+        Card { PartsPanel(m: m) }
         SectionHeader(title: "Version")
         Card { VersionPanel(m: m) }
     }
