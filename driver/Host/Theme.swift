@@ -167,8 +167,15 @@ struct ToggleRow: View {
     let title: String
     var subtitle: String? = nil
     @Binding var isOn: Bool
+    /// Pin id (see StudioModel.fxPins). Set it and right-click on the row offers "Pin to screen".
+    var pin: String? = nil
+    var icon = "switch.2"
 
     var body: some View {
+        if let pin { row.pinMenu(pin, String(pin.dropFirst(3)), icon) } else { row }
+    }
+
+    var row: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title.uppercased())
