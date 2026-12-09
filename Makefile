@@ -6,8 +6,8 @@ CFLAGS ?= -O2 -Wall -Wextra
 all: kiyoctl kiyo-sharp
 	@echo "Built. Read TERMS.md before you install: it says what kiyoctl does and does not do."
 
-kiyoctl: kiyoctl.c
-	$(CC) $(CFLAGS) $(ARCHS) -mmacosx-version-min=10.13 -o $@.new $< -framework IOKit -framework CoreFoundation -framework CoreMediaIO -framework Security
+kiyoctl: kiyoctl.c gamer.c gamer.h
+	$(CC) $(CFLAGS) $(ARCHS) -mmacosx-version-min=10.13 -o $@.new kiyoctl.c gamer.c -framework IOKit -framework CoreFoundation -framework CoreMediaIO -framework Security
 	mv $@.new $@
 
 kiyo-sharp: kiyo-sharp.m sharp.h parse.h
@@ -20,7 +20,12 @@ test-sharp: test_sharp.c sharp.h
 	$(CC) $(CFLAGS) -o test_sharp $<
 	./test_sharp
 
-test: kiyoctl
+# GAMER mode core (gamer.c): lowers and restores child processes it starts itself; no camera, CI runs it.
+test-gamer: test_gamer.c gamer.c gamer.h
+	$(CC) $(CFLAGS) -o test_gamer test_gamer.c gamer.c
+	./test_gamer
+
+test: kiyoctl test-gamer
 	sh test-guard.sh && sh test.sh
 
 # The terms come first: install goes ahead only after you type OK (or set ACCEPT_TERMS=1 once you have read them).
@@ -44,6 +49,6 @@ uninstall-data:
 	@echo "kiyoctl settings, per-app settings and guard log removed."
 
 clean:
-	rm -rf kiyoctl kiyo-sharp test_sharp *.new
+	rm -rf kiyoctl kiyo-sharp test_sharp test_gamer *.new
 
-.PHONY: all test test-sharp terms install uninstall uninstall-data clean
+.PHONY: all test test-sharp test-gamer terms install uninstall uninstall-data clean
