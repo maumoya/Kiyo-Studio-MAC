@@ -222,7 +222,7 @@ struct ArrangeableTabBar: View {
             .frame(maxWidth: .infinity)
             .padding(.top, 9)
             .background((on && !layout.editing ? Theme.neon.opacity(0.06) : .clear))
-            .overlay(layout.editing ? RoundedRectangle(cornerRadius: 3).stroke(Theme.border).padding(2) : nil)
+            .overlay(layout.editing ? ChamferedRect(cut: 4).stroke(Theme.border).padding(2) : nil)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -272,9 +272,7 @@ struct PinStrip: View {
             Image(systemName: "pin.fill").font(.system(size: 11, weight: .black))
                 .foregroundStyle(Theme.neon)
                 .frame(width: 26, height: 24)
-                .background(Theme.canvas.opacity(0.8))
-                .clipShape(RoundedRectangle(cornerRadius: 5))
-                .overlay(RoundedRectangle(cornerRadius: 5).stroke(Theme.neon.opacity(0.6)))
+                .chamferChip(Theme.neon, fill: ChipTone.plateFill)
                 .onHover { showHelp = $0 }
                 .popover(isPresented: $showHelp, arrowEdge: .bottom) { PinHelp() }
                 .accessibilityLabel("How pinning works")
@@ -308,9 +306,7 @@ struct PinStrip: View {
             }.buttonStyle(.plain).help("Unpin")
         }
         .padding(.horizontal, 8).padding(.vertical, 5)
-        .background(on ? Theme.neon : Theme.canvas.opacity(0.8))
-        .clipShape(RoundedRectangle(cornerRadius: 5))
-        .overlay(RoundedRectangle(cornerRadius: 5).stroke(on ? Theme.neon : Theme.border))
+        .chamferChip(on ? Theme.neon : Theme.border, fill: on ? Theme.neon : ChipTone.plateFill)
         .contextMenu { Button("Unpin from screen") { layout.unpin(pin.id) } }
         .help(on ? "On: click to turn off" : "Off: click to turn on")
     }
@@ -422,8 +418,8 @@ struct ArrangeableSubTabBar: View {
             .padding(.horizontal, 10).padding(.vertical, 7)
             .frame(minWidth: 62)
             .foregroundStyle(on && !layout.editing ? Theme.neon : Theme.secondary)
-            .background(AngularShape(cut: 5).fill(Theme.raised))
-            .overlay(AngularShape(cut: 5).stroke(on && !layout.editing ? Theme.neon : (layout.editing ? Theme.neon.opacity(0.4) : Theme.border),
+            .background(ChamferedRect(cut: 5).fill(Theme.raised))
+            .overlay(ChamferedRect(cut: 5).stroke(on && !layout.editing ? Theme.neon : (layout.editing ? Theme.neon.opacity(0.4) : Theme.border),
                                                  lineWidth: on && !layout.editing ? 1.5 : 1))
             .shadow(color: on && !layout.editing ? Theme.neon.opacity(0.25) : .clear, radius: 6)
             .contentShape(Rectangle())

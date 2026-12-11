@@ -25,7 +25,9 @@ extension Color {
     }
 }
 
-struct AngularShape: Shape {
+/// The one chip/button shape on Mac and Windows: top-left and bottom-right corners cut at 45 degrees
+/// (Windows `angular()` in kiyo-studio.cpp draws the same 6-point polygon). Every chip uses it.
+struct ChamferedRect: Shape {
     var cut: CGFloat = 8
 
     func path(in rect: CGRect) -> Path {
@@ -38,6 +40,23 @@ struct AngularShape: Shape {
             path.addLine(to: CGPoint(x: 0, y: cut))
             path.closeSubpath()
         }
+    }
+}
+
+/// Chip colors from the Windows app: tinted fill, 1 px border in the full accent color.
+enum ChipTone {
+    static let onFill = Color(hex: 0x10220C)      // ON (neon)
+    static let offFill = Color(hex: 0x2A0E11)     // OFF (danger)
+    static let effectFill = Color(hex: 0x14240F)  // effect chips (glow)
+    static let plateFill = Color(hex: 0x0B0F0C)   // badges on the video
+}
+
+extension View {
+    /// Cut-corner chip: fill, clip and 1 px border share one ChamferedRect, as `angular()` on Windows.
+    func chamferChip(_ line: Color, fill: Color = .clear, cut: CGFloat = 5, lineWidth: CGFloat = 1) -> some View {
+        background(ChamferedRect(cut: cut).fill(fill))
+            .clipShape(ChamferedRect(cut: cut))
+            .overlay(ChamferedRect(cut: cut).stroke(line, lineWidth: lineWidth))
     }
 }
 
@@ -72,9 +91,9 @@ struct Card<Content: View>: View {
     var body: some View {
         content
             .padding(12)
-            .background(AngularShape().fill(Theme.raised))
+            .background(ChamferedRect().fill(Theme.raised))
             .overlay(
-                AngularShape().stroke(
+                ChamferedRect().stroke(
                     active ? Theme.neon : Theme.border,
                     lineWidth: active ? 1.5 : 1
                 )
@@ -145,11 +164,11 @@ struct ChipPicker: View {
                         .padding(.vertical, 7)
                         .foregroundStyle(selection == item ? Theme.canvas : Theme.secondary)
                         .background(
-                            AngularShape(cut: 5)
+                            ChamferedRect(cut: 5)
                                 .fill(selection == item ? Theme.neon : Theme.raised)
                         )
                         .overlay(
-                            AngularShape(cut: 5)
+                            ChamferedRect(cut: 5)
                                 .stroke(selection == item ? Theme.neon : Theme.border)
                         )
                         .shadow(
@@ -288,7 +307,7 @@ struct OutlineButtonStyle: ButtonStyle {
             .padding(.horizontal, 11)
             .padding(.vertical, 7)
             .background(configuration.isPressed ? color.opacity(0.16) : .clear)
-            .overlay(AngularShape(cut: 5).stroke(color.opacity(0.65)))
+            .overlay(ChamferedRect(cut: 5).stroke(color.opacity(0.65)))
             .contentShape(Rectangle())
     }
 }
@@ -298,9 +317,7 @@ func statusPill(_ label: String, active: Bool) -> some View {
         .font(.system(size: 9, weight: .bold, design: .monospaced))
         .foregroundStyle(active ? Theme.neon : Theme.danger)
         .padding(.horizontal, 10).padding(.vertical, 6)
-        .background((active ? Theme.neon : Theme.danger).opacity(0.08))
-        .clipShape(Capsule())
-        .overlay(Capsule().stroke((active ? Theme.neon : Theme.danger).opacity(0.45)))
+        .chamferChip(active ? Theme.neon : Theme.danger, fill: active ? ChipTone.onFill : ChipTone.offFill)
 }
 
 var liveTag: some View {
@@ -309,7 +326,7 @@ var liveTag: some View {
         Text("LIVE").font(.system(size: 10, weight: .black)).tracking(1)
     }
     .padding(.horizontal, 10).padding(.vertical, 6)
-    .foregroundStyle(.white).background(Theme.danger).clipShape(Capsule())
+    .foregroundStyle(.white).chamferChip(Theme.danger, fill: Theme.danger)
     .shadow(color: Theme.danger.opacity(0.45), radius: 8)
 }
 
@@ -319,7 +336,7 @@ func hudLabel(_ text: String) -> some View {
         .foregroundStyle(Theme.text)
         .padding(.horizontal, 9).padding(.vertical, 6)
         .background(Theme.canvas.opacity(0.75))
-        .overlay(AngularShape(cut: 4).stroke(Theme.border))
+        .overlay(ChamferedRect(cut: 4).stroke(Theme.border))
 }
 
 func effectChip(_ text: String) -> some View {
@@ -328,7 +345,7 @@ func effectChip(_ text: String) -> some View {
         .foregroundStyle(Theme.neon)
         .padding(.horizontal, 9).padding(.vertical, 6)
         .background(Theme.canvas.opacity(0.8))
-        .overlay(AngularShape(cut: 4).stroke(Theme.neon.opacity(0.6)))
+        .overlay(ChamferedRect(cut: 4).stroke(Theme.neon.opacity(0.6)))
 }
 
 /// Sub-tabs inside a main tab: swap left and right (‹ ›, the chips, or the arrow keys) instead of scrolling down.
@@ -363,8 +380,8 @@ struct SubTabBar: View {
                                         .padding(.horizontal, 10).padding(.vertical, 7)
                                         .frame(minWidth: 62)
                                         .foregroundStyle(on ? Theme.neon : Theme.secondary)
-                                        .background(AngularShape(cut: 5).fill(Theme.raised))
-                                        .overlay(AngularShape(cut: 5).stroke(on ? Theme.neon : Theme.border, lineWidth: on ? 1.5 : 1))
+                                        .background(ChamferedRect(cut: 5).fill(Theme.raised))
+                                        .overlay(ChamferedRect(cut: 5).stroke(on ? Theme.neon : Theme.border, lineWidth: on ? 1.5 : 1))
                                         .shadow(color: on ? Theme.neon.opacity(0.25) : .clear, radius: 6)
                                 }.buttonStyle(.plain).id(item)
                                 .accessibilityAddTraits(on ? .isSelected : [])

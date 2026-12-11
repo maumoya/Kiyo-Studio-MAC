@@ -201,8 +201,7 @@ struct GamerChip: View {
             Text(g.chip).font(.system(size: 9, weight: .bold, design: .monospaced))
                 .foregroundStyle(g.on ? Theme.neon : Theme.secondary)
                 .padding(.horizontal, 10).padding(.vertical, 6)
-                .background((g.on ? Theme.neon : Theme.secondary).opacity(0.08)).clipShape(Capsule())
-                .overlay(Capsule().stroke((g.on ? Theme.neon : Theme.secondary).opacity(0.45)))
+                .chamferChip(g.on ? Theme.neon : Theme.secondary, fill: g.gameName != nil ? ChipTone.onFill : .clear)
         }.buttonStyle(.plain)
             .help(g.lowered.isEmpty ? "GAMER (⌃⌥G): lowers background apps while a game is in front"
                   : "Lowered for \(g.gameName ?? "the game"):\n" + g.lowered.prefix(30).joined(separator: "\n")
