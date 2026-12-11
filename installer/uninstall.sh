@@ -38,4 +38,5 @@ pkgutil --only-dirs --files "$PKG" | sort -r | while IFS= read -r d; do
     rmdir "$dir/$d" 2>/dev/null || true
 done
 pkgutil --forget "$PKG" >/dev/null
-say "Kiyo Studio removed. Your settings stay in your home folder; to remove them: sh $0 --data"
+say "Kiyo Studio removed. Your settings stay in your home folder; to remove them (no sudo):"
+say "  rm -rf ~/.kiyoctl ~/.kiyoctl-guard.log ~/.kiyoctl.d ~/.kiyoctl-screen"

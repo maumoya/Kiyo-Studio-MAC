@@ -138,7 +138,7 @@ The Kiyo Studio app itself is not in it yet: the app and its camera need the own
   `shasum -a 256 -c KiyoStudio-<version>.pkg.SHA256SUMS` and
   `gh attestation verify KiyoStudio-<version>.pkg --bundle KiyoStudio-<version>.pkg.intoto.jsonl -R maumoya/Kiyo-Studio-MAC`.
 - **Uninstall**: `sudo sh /usr/local/share/kiyo-studio/uninstall.sh` removes exactly the files the package
-  receipt lists and forgets the receipt; add `--data` (no sudo) to remove your settings too.
+  receipt lists and forgets the receipt. To remove your settings too, run it with `--data` (no sudo) first.
 - **Build it yourself**: `make pkg` writes `dist/KiyoStudio-<version>.pkg` (version from `version.h`).
 
 ### Uninstall everything
