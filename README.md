@@ -123,6 +123,24 @@ only says whether an update is out):
 curl -fsSL https://raw.githubusercontent.com/maumoya/Kiyo-Studio-MAC/main/scripts/install.sh | sh
 ```
 
+### Installer (.pkg)
+
+From the next release on, each [release](https://github.com/maumoya/Kiyo-Studio-MAC/releases) also has
+`KiyoStudio-<version>.pkg`: double-click it, read and agree to the terms, and it puts `kiyoctl` and
+`kiyo-sharp` (Apple silicon + Intel) in `/usr/local/bin`, plus `uninstall.sh`, the optional
+`com.kiyoctl.watch.plist` login agent and TERMS.md in `/usr/local/share/kiyo-studio`. No compiler needed.
+The Kiyo Studio app itself is not in it yet: the app and its camera need the owner's Developer ID signature.
+
+- **Unsigned, honestly**: the repo has no Developer ID Installer certificate yet, so macOS says the package
+  is from an unidentified developer. Right-click the .pkg > **Open** > **Open** (macOS 15 and later: try to open
+  it once, then System Settings > Privacy & Security > **Open Anyway**).
+- **Check it first** (both files are on the release page):
+  `shasum -a 256 -c KiyoStudio-<version>.pkg.SHA256SUMS` and
+  `gh attestation verify KiyoStudio-<version>.pkg --bundle KiyoStudio-<version>.pkg.intoto.jsonl -R maumoya/Kiyo-Studio-MAC`.
+- **Uninstall**: `sudo sh /usr/local/share/kiyo-studio/uninstall.sh` removes exactly the files the package
+  receipt lists and forgets the receipt. To remove your settings too, run it with `--data` (no sudo) first.
+- **Build it yourself**: `make pkg` writes `dist/KiyoStudio-<version>.pkg` (version from `version.h`).
+
 ### Uninstall everything
 
 - **Kiyo Studio**: click **UNINSTALL ALL** (or run `KiyoDriver.app/Contents/MacOS/KiyoDriver uninstall`). It
@@ -335,6 +353,7 @@ Signing needs your own Apple team ID (set it in your environment; it is never st
 
 | Version | What you get |
 |---|---|
+| Unreleased | **macOS installer**: each release gets `KiyoStudio-<version>.pkg` (kiyoctl + kiyo-sharp, terms shown before install, `uninstall.sh` included) with its own SHA256SUMS and signed provenance; installers in a release 0 → 1, 137 KB, CI installs it, checks the files and version, and uninstalls it on every pull request. Unsigned for now: right-click > Open. One version source: `version.h` (copies 2 → 1, CI fails on drift) |
 | Unreleased | **Same chips as Windows**: every chip and chip button (KIYO PRO CAMERA, GAMER, LIVE, the source chip, the pin button and pins, MIRROR, FOLLOW ME, BLUR and the other effect chips) now has the Windows cut corners in place of round ends, drawn by one shared shape (`ChamferedRect`, 5 pt cut, 1 pt line, neon on / red off). Rounded chips: 10 → 0. Before: [topbar-before](docs/img/topbar-before.jpg), after: [topbar-after](docs/img/topbar-after.jpg) |
 | Web page | **Real pictures, same score card**: the "What the app does" section on the Mac and Windows pages now shows the same two real, unedited screenshots (effects and controls on Windows; skin view on a Mac) in place of drawn demo and blurred shots (demo or blurred pictures: Mac page 3 → 0, Windows page 2 → 0). The score cards use the same three rows on both pages and say which suite they count: Mac suite (`make test`) 10 checks, Windows suite (`test.ps1`) 9 checks. Measured numbers changed: 0. Page only: app code changed: 0 lines |
 | Web page | **Website refresh**: HD logo and an **All features** link in the top menu, a green *Want your own driver? Reach out* line, the same sections on the Mac and Windows pages (in real life, app, kiyoctl, FAQ), a plain versions line (Mac · Windows · iOS coming soon) and a small easter egg for Razer. Page only: app code changed: 0 lines |

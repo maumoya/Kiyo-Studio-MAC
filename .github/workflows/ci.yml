@@ -54,3 +54,58 @@ jobs:
           sh test-guard.sh
           sh check-no-network.sh
           plutil -lint driver/Host/Info.plist driver/Camera/Info.plist extras/com.kiyoctl.watch.plist
+
+      - name: One version source (version.h), no drift
+        run: sh scripts/check-version.sh
+
+  installer:
+    name: Installer (build, install, check, uninstall)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build KiyoStudio-<version>.pkg
+        run: sh installer/build-pkg.sh
+
+      - name: Install, check files and version, uninstall
+        run: |
+          set -eu
+          V=$(sed -n 's/^#define KIYO_VERSION "\(.*\)"$/\1/p' version.h)
+          PKG="dist/KiyoStudio-$V.pkg"
+          ID=io.github.kiyoctl.KiyoStudio
+          # (`! cmd` does not stop a `set -e` script, so the negative checks use if.)
+          if pkgutil --payload-files "$PKG" | grep '/\._'; then echo "AppleDouble files in the payload"; exit 1; fi
+          if pkgutil --pkg-info "$ID" >/dev/null 2>&1; then echo "already installed before the test"; exit 1; fi
+          t0=$(date +%s)
+          sudo installer -pkg "$PKG" -target /
+          t1=$(date +%s)
+          for f in /usr/local/bin/kiyoctl /usr/local/bin/kiyo-sharp /usr/local/share/kiyo-studio/uninstall.sh; do
+            test -x "$f"
+          done
+          plutil -lint /usr/local/share/kiyo-studio/com.kiyoctl.watch.plist
+          test -f /usr/local/share/kiyo-studio/TERMS.md
+          test "$(/usr/local/bin/kiyoctl --version)" = "$V"
+          pkgutil --pkg-info "$ID" | grep -q "^version: $V$"
+          lipo -archs /usr/local/bin/kiyoctl | grep -q arm64
+          lipo -archs /usr/local/bin/kiyoctl | grep -q x86_64
+          n=$(pkgutil --only-files --files "$ID" | wc -l | tr -d ' ')
+          sudo sh /usr/local/share/kiyo-studio/uninstall.sh
+          test ! -e /usr/local/bin/kiyoctl
+          test ! -e /usr/local/bin/kiyo-sharp
+          test ! -e /usr/local/share/kiyo-studio
+          if pkgutil --pkg-info "$ID" >/dev/null 2>&1; then echo "receipt still there"; exit 1; fi
+          sh installer/uninstall.sh | grep -q "not installed"   # a second run is harmless
+          {
+            echo "### Installer"
+            echo "| Check | Result |"
+            echo "|---|---|"
+            echo "| Package | \`KiyoStudio-$V.pkg\` (unsigned) |"
+            echo "| Size | $(stat -f %z "$PKG") bytes |"
+            echo "| Files installed | $n |"
+            echo "| Install time | $((t1 - t0)) s |"
+            echo "| Version (pkg = kiyoctl = version.h) | $V |"
+            echo "| Uninstall | all files and the receipt gone |"
+          } >> "$GITHUB_STEP_SUMMARY"
