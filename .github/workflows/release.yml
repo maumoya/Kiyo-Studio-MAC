@@ -44,3 +44,52 @@ jobs:
         run: |
           cp "$BUNDLE" "kiyoctl-${TAG}.intoto.jsonl"
           gh release create "$TAG" "kiyoctl-${TAG}.zip" "kiyoctl-${TAG}.intoto.jsonl" --verify-tag --title "$TAG" --generate-notes
+
+  # The macOS installer: KiyoStudio-<version>.pkg, its SHA256SUMS and its own signed provenance
+  # (KiyoStudio-<version>.pkg.intoto.jsonl), attached to the release the build job made. Check it with:
+  #   shasum -a 256 -c KiyoStudio-<version>.pkg.SHA256SUMS
+  #   gh attestation verify KiyoStudio-<version>.pkg --bundle KiyoStudio-<version>.pkg.intoto.jsonl -R maumoya/Kiyo-Studio-MAC
+  # Unsigned unless a Developer ID Installer certificate is set up (the repo has none today; see README).
+  installer:
+    name: macOS installer (.pkg)
+    needs: build
+    runs-on: macos-latest
+    permissions:
+      contents: write # attach the installer to the release
+      id-token: write # keyless Sigstore signing
+      attestations: write # store the provenance with the repo
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Tag matches version.h
+        env:
+          TAG: ${{ github.ref_name }}
+        run: make kiyoctl && sh scripts/check-version.sh "$TAG"
+
+      - name: Build pkg and SHA256SUMS
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          sh installer/build-pkg.sh
+          V="${TAG#v}"
+          cd dist && shasum -a 256 "KiyoStudio-$V.pkg" > "KiyoStudio-$V.pkg.SHA256SUMS"
+
+      - name: Signed SLSA provenance
+        id: attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/KiyoStudio-*.pkg
+
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          V="${TAG#v}"
+          cp "$BUNDLE" "dist/KiyoStudio-$V.pkg.intoto.jsonl"
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" "dist/KiyoStudio-$V.pkg" \
+            "dist/KiyoStudio-$V.pkg.SHA256SUMS" "dist/KiyoStudio-$V.pkg.intoto.jsonl"

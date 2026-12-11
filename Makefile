@@ -6,7 +6,7 @@ CFLAGS ?= -O2 -Wall -Wextra
 all: kiyoctl kiyo-sharp
 	@echo "Built. Read TERMS.md before you install: it says what kiyoctl does and does not do."
 
-kiyoctl: kiyoctl.c gamer.c gamer.h
+kiyoctl: kiyoctl.c gamer.c gamer.h version.h
 	$(CC) $(CFLAGS) $(ARCHS) -mmacosx-version-min=10.13 -o $@.new kiyoctl.c gamer.c -framework IOKit -framework CoreFoundation -framework CoreMediaIO -framework Security
 	mv $@.new $@
 
@@ -40,6 +40,10 @@ install: all terms
 	install -d $(PREFIX)/bin
 	install -m 755 kiyoctl kiyo-sharp $(PREFIX)/bin/
 
+# macOS installer: dist/KiyoStudio-<version>.pkg (version from version.h). See installer/build-pkg.sh.
+pkg:
+	sh installer/build-pkg.sh
+
 uninstall:
 	rm -f $(PREFIX)/bin/kiyoctl $(PREFIX)/bin/kiyo-sharp
 
@@ -51,4 +55,4 @@ uninstall-data:
 clean:
 	rm -rf kiyoctl kiyo-sharp test_sharp test_gamer *.new
 
-.PHONY: all test test-sharp test-gamer terms install uninstall uninstall-data clean
+.PHONY: all test test-sharp test-gamer terms install pkg uninstall uninstall-data clean

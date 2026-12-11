@@ -35,7 +35,8 @@
 #include <time.h>
 #include <unistd.h>
 
-#define VERSION "0.5.1"
+#include "version.h"
+#define VERSION KIYO_VERSION
 #define RAZER_VID 0x1532
 #define KIYO_PID 0x0E03
 /* 0 means "the default port" on every macOS version; the named constant changed in macOS 12. */

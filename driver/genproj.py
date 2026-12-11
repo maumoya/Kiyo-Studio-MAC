@@ -1,9 +1,13 @@
 # Writes KiyoDriver.xcodeproj/project.pbxproj. Run: python3 genproj.py
-import hashlib, os
+import hashlib, os, re
+# Version and build number come from ../version.h, the one source (scripts/check-version.sh checks it).
+_vh = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "version.h")).read()
+VERSION = re.search(r'#define KIYO_VERSION "([0-9]+\.[0-9]+\.[0-9]+)"', _vh).group(1)
+BUILD = re.search(r'#define KIYO_BUILD ([0-9]+)', _vh).group(1)
 def i(n): return hashlib.md5(n.encode()).hexdigest()[:24].upper()
 HOST, EXT = "io.github.kiyoctl.KiyoDriver", "io.github.kiyoctl.KiyoDriver.Camera"
-common = '''ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; CODE_SIGN_STYLE = Automatic;
-CURRENT_PROJECT_VERSION = 29; MARKETING_VERSION = 0.5.1; MACOSX_DEPLOYMENT_TARGET = 14.0; SDKROOT = macosx;
+common = f'''ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; CODE_SIGN_STYLE = Automatic;
+CURRENT_PROJECT_VERSION = {BUILD}; MARKETING_VERSION = {VERSION}; MACOSX_DEPLOYMENT_TARGET = 14.0; SDKROOT = macosx;
 SWIFT_VERSION = 5.0; ENABLE_HARDENED_RUNTIME = YES; GENERATE_INFOPLIST_FILE = NO;'''
 def cfg(name, extra): return f'{i(name)} = {{isa = XCBuildConfiguration; buildSettings = {{{extra}}}; name = Release;}};'
 host = f'''CODE_SIGN_ENTITLEMENTS = Host/Host.entitlements; INFOPLIST_FILE = Host/Info.plist;
