@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.5.3
+
+- Release 0.5.3: app and `kiyoctl --version` 0.5.2 build 30 → 0.5.3 build 31; the release now carries the pkg. Releases here are immutable, so the v0.5.2 run published the zip first and the `gh release upload` of the pkg failed (HTTP 422). `.github/workflows/release.yml` is now one macOS job that builds the zip and `KiyoStudio-<version>.pkg`, signs both, and publishes them with `KiyoStudio-<version>.pkg.SHA256SUMS` and both `.intoto.jsonl` in one `gh release create` (the Kiyo-Studio-WIN pattern). Assets in a release: 2 → 5; pkg in the release: 0 → 1; release jobs 2 → 1. App code changed: 0 lines.
+
 ## 0.5.2
 
 - Release 0.5.2: app and `kiyoctl --version` 0.5.1 build 29 → 0.5.2 build 30, first release with the macOS installer `KiyoStudio-0.5.2.pkg` (installers in a release 0 → 1, #61) and the Windows chamfered chips on every Mac chip (rounded chips 10 → 0, #60).
