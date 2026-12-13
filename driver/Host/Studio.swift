@@ -508,6 +508,25 @@ struct StudioView: View {
                 Text("RESTART TO FINISH THE UPDATE").font(.system(size: 10, weight: .black)).foregroundStyle(.yellow)
                 Button("RESTART MAC…") { m.askRestart() }.buttonStyle(OutlineButtonStyle(color: .yellow))
             }
+            // Narrow window: CHECK FOR UPDATES leaves the header first (it stays on the APP tab),
+            // then the camera buttons shorten to INSTALL / REMOVE. Same order as Kiyo Studio WIN.
+            ViewThatFits(in: .horizontal) {
+                headerButtons(check: true, long: true)
+                headerButtons(check: false, long: true)
+                headerButtons(check: false, long: false)
+            }
+        }
+        .padding(.horizontal, 18).padding(.vertical, 12)
+        .background(Theme.surface)
+        .overlay(Rectangle().fill(Theme.border).frame(height: 1), alignment: .bottom)
+    }
+
+    func headerButtons(check: Bool, long: Bool) -> some View {
+        HStack(spacing: 14) {
+            if check {
+                Button("CHECK FOR UPDATES") { m.checkUpdate() }.buttonStyle(OutlineButtonStyle(color: Theme.secondary))
+                    .help("Look on GitHub for a newer Kiyo Studio (same as the button on the APP tab)")
+            }
             if layout.editing {
                 Button("RESET") { layout.resetLayout() }.buttonStyle(OutlineButtonStyle(color: Theme.secondary))
                     .help("Put the tabs, names and pins back to how the app shipped")
@@ -516,14 +535,13 @@ struct StudioView: View {
                 Button("ARRANGE") { layout.editing = true }.buttonStyle(OutlineButtonStyle(color: Theme.secondary))
                     .help("Drag tabs to reorder, rename them, and right-click any tab or switch to pin it")
             }
-            Button("INSTALL") { m.onInstall() }.buttonStyle(OutlineButtonStyle())
-            Button("REMOVE") { m.onRemove() }.buttonStyle(OutlineButtonStyle(color: Theme.danger))
+            Button(long ? "INSTALL CAMERA" : "INSTALL") { m.onInstall() }.buttonStyle(OutlineButtonStyle())
+                .help("Install the Kiyo Pro virtual camera")
+            Button(long ? "REMOVE CAMERA" : "REMOVE") { m.onRemove() }.buttonStyle(OutlineButtonStyle(color: Theme.danger))
+                .help("Remove the Kiyo Pro virtual camera; the app and your settings stay")
             Button("UNINSTALL ALL") { m.onUninstall() }.buttonStyle(OutlineButtonStyle(color: Theme.danger))
                 .help("Remove the camera, every setting, profile, picture and log, and move the app to the Trash")
-        }
-        .padding(.horizontal, 18).padding(.vertical, 12)
-        .background(Theme.surface)
-        .overlay(Rectangle().fill(Theme.border).frame(height: 1), alignment: .bottom)
+        }.fixedSize()
     }
 
     var previewPane: some View {
