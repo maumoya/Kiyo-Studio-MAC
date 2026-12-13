@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Header: INSTALL → INSTALL CAMERA and REMOVE → REMOVE CAMERA (they install and remove the virtual camera, not the app), and a CHECK FOR UPDATES button at the top (same check as the APP tab), matching Kiyo-Studio-WIN#29. Narrow window: CHECK FOR UPDATES leaves the header first, then the camera buttons shorten back to INSTALL / REMOVE; checked by rendering the header at 960, 1180 and 1400 pt with GAMER off and active.
+
 ## 0.5.3
 
 - Release 0.5.3: app and `kiyoctl --version` 0.5.2 build 30 → 0.5.3 build 31; the release now carries the pkg. Releases here are immutable, so the v0.5.2 run published the zip first and the `gh release upload` of the pkg failed (HTTP 422). `.github/workflows/release.yml` is now one macOS job that builds the zip and `KiyoStudio-<version>.pkg`, signs both, and publishes them with `KiyoStudio-<version>.pkg.SHA256SUMS` and both `.intoto.jsonl` in one `gh release create` (the Kiyo-Studio-WIN pattern). Assets in a release: 2 → 5; pkg in the release: 0 → 1; release jobs 2 → 1. App code changed: 0 lines.
