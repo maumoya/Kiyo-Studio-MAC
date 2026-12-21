@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Header: only one camera button shows, from what macOS says about the extension (`extSystem`): REMOVE CAMERA when it is installed, INSTALL CAMERA when it is not (camera buttons shown: 2 → 1). The state is asked again when an install or removal finishes. Window: the 960 pt minimum width now holds (the SwiftUI hosting view had replaced `NSWindow.minSize` with the content's own minimum; 782 → 960 pt).
 - Header: INSTALL → INSTALL CAMERA and REMOVE → REMOVE CAMERA (they install and remove the virtual camera, not the app), and a CHECK FOR UPDATES button at the top (same check as the APP tab), matching Kiyo-Studio-WIN#29. Narrow window: CHECK FOR UPDATES leaves the header first, then the camera buttons shorten back to INSTALL / REMOVE; checked by rendering the header at 960, 1180 and 1400 pt with GAMER off and active.
 
 ## 0.5.3
