@@ -388,10 +388,11 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate, OSSyste
         r.delegate = self; OSSystemExtensionManager.shared.submitRequest(r)
     }
 
+    var removeRequest: OSSystemExtensionRequest?
     @objc func remove() {
         say("Asking macOS to remove Kiyo Pro…")
         let r = OSSystemExtensionRequest.deactivationRequest(forExtensionWithIdentifier: extensionID, queue: .main)
-        r.delegate = self; OSSystemExtensionManager.shared.submitRequest(r)
+        r.delegate = self; removeRequest = r; OSSystemExtensionManager.shared.submitRequest(r)
     }
 
     /// UNINSTALL ALL: the camera erases its own settings, launch at login stops, the camera is removed, every
@@ -440,7 +441,13 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate, OSSyste
         if request === statusRequest { statusRequest = nil; return }
         if request === propsRequest { return }
         if uninstalling { finishUninstall(cameraRemoved: true); return }
-        if result == .completed {
+        if request === removeRequest {
+            removeRequest = nil
+            model?.installStage = 0
+            model?.needsRestart = result != .completed
+            say(result == .completed ? "Kiyo Pro camera removed."
+                : "Kiyo Pro camera will be removed when the Mac restarts. Click RESTART MAC when you are ready.")
+        } else if result == .completed {
             say("Kiyo Pro camera installed: version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?") build \(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?").")
             model?.installStage = 3
             verifyLive()
