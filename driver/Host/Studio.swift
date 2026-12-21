@@ -41,6 +41,8 @@ final class StudioModel: ObservableObject {
     enum ExtSystem { case unknown, missing, awaitingApproval, enabled }
     @Published var extSystem = ExtSystem.unknown
     var onCheckExtension: () -> Void = {}
+    /// Picks INSTALL CAMERA or REMOVE CAMERA. Until macOS answers, a camera that answers counts as installed.
+    var cameraInstalled: Bool { extSystem == .enabled || (extSystem == .unknown && extReady) }
     private var ticks = 0
     /// Install progress: 0 idle, 1 asked macOS, 2 waiting for your OK, 3 installed, 4 running.
     @Published var installStage = 0
@@ -491,6 +493,8 @@ struct StudioView: View {
             }
             footer
         }
+        // The hosting view takes the window's minimum from the content, over NSWindow.minSize.
+        .frame(minWidth: 960)
         .background(Theme.canvas)
         .preferredColorScheme(.dark)
     }
@@ -535,10 +539,13 @@ struct StudioView: View {
                 Button("ARRANGE") { layout.editing = true }.buttonStyle(OutlineButtonStyle(color: Theme.secondary))
                     .help("Drag tabs to reorder, rename them, and right-click any tab or switch to pin it")
             }
-            Button(long ? "INSTALL CAMERA" : "INSTALL") { m.onInstall() }.buttonStyle(OutlineButtonStyle())
-                .help("Install the Kiyo Pro virtual camera")
-            Button(long ? "REMOVE CAMERA" : "REMOVE") { m.onRemove() }.buttonStyle(OutlineButtonStyle(color: Theme.danger))
-                .help("Remove the Kiyo Pro virtual camera; the app and your settings stay")
+            if m.cameraInstalled {
+                Button(long ? "REMOVE CAMERA" : "REMOVE") { m.onRemove() }.buttonStyle(OutlineButtonStyle(color: Theme.danger))
+                    .help("Remove the Kiyo Pro virtual camera; the app and your settings stay")
+            } else {
+                Button(long ? "INSTALL CAMERA" : "INSTALL") { m.onInstall() }.buttonStyle(OutlineButtonStyle())
+                    .help("Install the Kiyo Pro virtual camera")
+            }
             Button("UNINSTALL ALL") { m.onUninstall() }.buttonStyle(OutlineButtonStyle(color: Theme.danger))
                 .help("Remove the camera, every setting, profile, picture and log, and move the app to the Trash")
         }.fixedSize()

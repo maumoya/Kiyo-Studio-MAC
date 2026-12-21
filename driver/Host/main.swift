@@ -450,6 +450,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate, OSSyste
             model?.needsRestart = true
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.model?.preview.start() }
+        checkExtension()   // the header button follows the install or removal that just finished
         if quitWhenDone { NSApp.terminate(nil) }
     }
 
