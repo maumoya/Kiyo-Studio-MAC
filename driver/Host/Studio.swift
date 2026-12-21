@@ -509,7 +509,7 @@ struct StudioView: View {
             GamerChip()
             Spacer()
             if m.needsRestart {
-                Text("RESTART TO FINISH THE UPDATE").font(.system(size: 10, weight: .black)).foregroundStyle(.yellow)
+                Text("RESTART TO FINISH").font(.system(size: 10, weight: .black)).foregroundStyle(.yellow)
                 Button("RESTART MAC…") { m.askRestart() }.buttonStyle(OutlineButtonStyle(color: .yellow))
             }
             // Narrow window: CHECK FOR UPDATES leaves the header first (it stays on the APP tab),
