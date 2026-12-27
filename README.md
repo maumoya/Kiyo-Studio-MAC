@@ -129,7 +129,8 @@ From the next release on, each [release](https://github.com/maumoya/Kiyo-Studio-
 `KiyoStudio-<version>.pkg`: double-click it, read and agree to the terms, and it puts `kiyoctl` and
 `kiyo-sharp` (Apple silicon + Intel) in `/usr/local/bin`, plus `uninstall.sh`, the optional
 `com.kiyoctl.watch.plist` login agent and TERMS.md in `/usr/local/share/kiyo-studio`. No compiler needed.
-The Kiyo Studio app itself is not in it yet: the app and its camera need the owner's Developer ID signature.
+The Kiyo Studio app is a separate download, from 0.5.4 on: unzip `KiyoStudio-<version>.zip` and drag
+`KiyoDriver.app` to Applications. It is signed with a Developer ID and notarized by Apple.
 
 - **Unsigned, honestly**: the repo has no Developer ID Installer certificate yet, so macOS says the package
   is from an unidentified developer. Right-click the .pkg > **Open** > **Open** (macOS 15 and later: try to open
@@ -274,8 +275,8 @@ remove the check, so it is not copy protection.
 
 ### Check an official build
 
-No notarized app release exists yet: today's releases ship the `kiyoctl` CLI only, and you build the app
-yourself in Xcode. Once app releases start, they will come with `SHA256SUMS` (the hash of the zip and of every file in the app),
+From 0.5.4 on, each release has the notarized app, `KiyoStudio-<version>.zip` (earlier ones ship the `kiyoctl` CLI
+only). It comes with `SHA256SUMS` (the hash of the zip and of every file in the app),
 signed by this repo's release workflow with SLSA provenance (Sigstore, GitHub's attest action; check it with
 `gh attestation verify SHA256SUMS --bundle KiyoStudio-<tag>.intoto.jsonl -R maumoya/Kiyo-Studio-MAC`). After installing, run:
 
@@ -283,7 +284,7 @@ signed by this repo's release workflow with SLSA provenance (Sigstore, GitHub's 
     kiyoctl verify SHA256SUMS path/to/KiyoDriver.app
 
 It prints `CHANGED` or `MISSING` for each file that differs and logs the result in the guard log. Those release
-builds will be signed with a Developer ID, notarized by Apple, stripped of debug symbols and built with the
+builds are signed with a Developer ID, notarized by Apple, stripped of debug symbols and built with the
 hardened runtime, so macOS itself refuses a modified copy. Release builds also turn away a debugger that
 tries to attach (a speed bump, not a lock).
 
@@ -353,8 +354,9 @@ Signing needs your own Apple team ID (set it in your environment; it is never st
 
 | Version | What you get |
 |---|---|
-| Next | **One camera button, and no clipped header**: the top shows **INSTALL CAMERA** only while the Kiyo Pro camera is not installed, and **REMOVE CAMERA** only while it is. The window now stops at 960 pt wide (it could shrink to 782 pt and clip the header). Camera buttons shown: 2 → 1; minimum width: 782 → 960 pt. Removing the camera now says it was removed, not installed |
-| Next | **Clear header buttons, same as Windows**: INSTALL → **INSTALL CAMERA**, REMOVE → **REMOVE CAMERA** (they add and remove the virtual camera; the app stays), and **CHECK FOR UPDATES** now sits at the top too. Header buttons: 4 → 5. When the window is narrow, CHECK FOR UPDATES steps out first (still on the APP tab), then the camera labels shorten, so nothing covers the camera and GAMER chips at the 960 pt minimum width. Picture: [header-camera-buttons](docs/img/header-camera-buttons.png) |
+| 0.5.4 | **The full Mac app to download**: `KiyoStudio-0.5.4.zip` holds the Kiyo Studio app with its camera, signed with a Developer ID and notarized by Apple, so no Xcode is needed. Mac apps in a release: 0 → 1 |
+| 0.5.4 | **One camera button, and no clipped header**: the top shows **INSTALL CAMERA** only while the Kiyo Pro camera is not installed, and **REMOVE CAMERA** only while it is. The window now stops at 960 pt wide (it could shrink to 782 pt and clip the header). Camera buttons shown: 2 → 1; minimum width: 782 → 960 pt. Removing the camera now says it was removed, not installed |
+| 0.5.4 | **Clear header buttons, same as Windows**: INSTALL → **INSTALL CAMERA**, REMOVE → **REMOVE CAMERA** (they add and remove the virtual camera; the app stays), and **CHECK FOR UPDATES** now sits at the top too. Header buttons: 4 → 5. When the window is narrow, CHECK FOR UPDATES steps out first (still on the APP tab), then the camera labels shorten, so nothing covers the camera and GAMER chips at the 960 pt minimum width. Picture: [header-camera-buttons](docs/img/header-camera-buttons.png) |
 | 0.5.3 | **The release now carries the pkg**: `KiyoStudio-0.5.3.pkg`, its SHA256SUMS and signed provenance are published in the same step as the source zip (v0.5.2 shipped without the pkg because releases here cannot be changed after publishing). Assets in a release: 2 → 5. App code changed: 0 lines |
 | 0.5.2 | **macOS installer**: each release gets `KiyoStudio-<version>.pkg` (kiyoctl + kiyo-sharp, terms shown before install, `uninstall.sh` included) with its own SHA256SUMS and signed provenance; installers in a release 0 → 1, 137 KB, CI installs it, checks the files and version, and uninstalls it on every pull request. Unsigned for now: right-click > Open. One version source: `version.h` (copies 2 → 1, CI fails on drift) |
 | 0.5.2 | **Same chips as Windows**: every chip and chip button (KIYO PRO CAMERA, GAMER, LIVE, the source chip, the pin button and pins, MIRROR, FOLLOW ME, BLUR and the other effect chips) now has the Windows cut corners in place of round ends, drawn by one shared shape (`ChamferedRect`, 5 pt cut, 1 pt line, neon on / red off). Rounded chips: 10 → 0. Before: [topbar-before](docs/img/topbar-before.jpg), after: [topbar-after](docs/img/topbar-after.jpg) |

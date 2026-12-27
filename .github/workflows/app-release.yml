@@ -1,7 +1,7 @@
-# App release (0.4 C3): after the owner uploads a notarized KiyoStudio-<version>.zip to a GitHub release, run
-# this by hand. It unpacks the zip, writes SHA256SUMS (every file in the app plus the zip), attaches it, and
-# signs both with SLSA provenance (keyless Sigstore, GitHub's attest action), so anyone can check the
-# hashes came from this repo.
+# App release (0.4 C3): release.yml leaves a DRAFT release for the tag. After the owner uploads the notarized
+# KiyoStudio-<version>.zip to that draft, run this by hand. It unpacks the zip, writes SHA256SUMS (every file
+# in the app plus the zip), attaches it, signs both with SLSA provenance (keyless Sigstore, GitHub's attest
+# action), so anyone can check the hashes came from this repo, and publishes the release (immutable from then on).
 # `kiyoctl verify SHA256SUMS` then checks an installed Kiyo Studio against them.
 name: App release
 
@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag, e.g. v0.4.0 (its release must already hold KiyoStudio-<version>.zip)"
+        description: "Release tag, e.g. v0.4.0 (its draft release must already hold KiyoStudio-<version>.zip)"
         required: true
 
 permissions: read-all
@@ -64,3 +64,10 @@ jobs:
         run: |
           cp "$BUNDLE" "KiyoStudio-${TAG}.intoto.jsonl"
           gh release upload "$TAG" -R "$REPO" "KiyoStudio-${TAG}.intoto.jsonl" --clobber
+
+      - name: Publish the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          REPO: ${{ github.repository }}
+        run: gh release edit "$TAG" -R "$REPO" --draft=false --latest
