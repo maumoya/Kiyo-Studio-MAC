@@ -3,6 +3,8 @@
 #   Developer ID path (a real release): needs, in your login keychain,
 #     - a "Developer ID Application" certificate, and
 #     - a notarytool profile: xcrun notarytool store-credentials <name>   (you type the password, not a script)
+#     and, installed in Xcode, a "Developer ID" provisioning profile for io.github.kiyoctl.KiyoDriver (it allows the
+#     camera system extension), named "Kiyo Studio Developer ID" or as set in KIYO_PROFILE.
 #   then: KIYO_NOTARY_PROFILE=<name> ./release.sh 0.4.0 17
 #   Without that certificate the script stops before building. KIYO_DRY_RUN=1 builds the same way with the
 #   Apple Development certificate, skips notarization and marks everything NOT FOR RELEASE.
@@ -12,7 +14,7 @@ set -eu
 cd "$(dirname "$0")"
 V="${1:?usage: ./release.sh <version> [build-number]}"; B="${2:-1}"
 OUT=build-release; DIST=../dist; APPNAME=KiyoDriver.app
-DRY="${KIYO_DRY_RUN:-0}"
+DRY="${KIYO_DRY_RUN:-0}"; PROFILE="${KIYO_PROFILE:-Kiyo Studio Developer ID}"
 
 team_of() { security find-certificate -c "$1" -p 2>/dev/null | openssl x509 -noout -subject 2>/dev/null |
             sed -nE 's/.*OU ?= ?([A-Z0-9]{10}).*/\1/p'; }
@@ -49,10 +51,12 @@ if [ "$KIND" = "Developer ID Application" ]; then
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict><key>method</key><string>developer-id</string>
-<key>signingStyle</key><string>automatic</string><key>teamID</key><string>$TEAM</string></dict></plist>
+<key>signingStyle</key><string>manual</string><key>teamID</key><string>$TEAM</string>
+<key>signingCertificate</key><string>Developer ID Application</string>
+<key>provisioningProfiles</key><dict><key>io.github.kiyoctl.KiyoDriver</key><string>$PROFILE</string></dict></dict></plist>
 EOF
     xcodebuild -exportArchive -archivePath "$OUT/Kiyo.xcarchive" -exportPath "$OUT/export" \
-        -exportOptionsPlist "$OUT/export.plist" -allowProvisioningUpdates >>"$OUT/build.log" 2>&1 ||
+        -exportOptionsPlist "$OUT/export.plist" >>"$OUT/build.log" 2>&1 ||
         { tail -30 "$OUT/build.log"; exit 1; }
     APP="$OUT/export/$APPNAME"
 else

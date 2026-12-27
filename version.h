@@ -3,6 +3,6 @@
    scripts/check-version.sh, run in CI, fails when any copy drifts from it. */
 #ifndef KIYO_VERSION_H
 #define KIYO_VERSION_H
-#define KIYO_VERSION "0.5.3"
-#define KIYO_BUILD 31
+#define KIYO_VERSION "0.5.4"
+#define KIYO_BUILD 32
 #endif
